@@ -72,6 +72,8 @@ if (Number.isNaN(current)) current = 0;
 let stage = {
   shown: 0, load(...a) { this.loaded = a; }, setView(...v) { this.view = v; },
   update() {}, resize() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {},
+  // The lens: no finger aims and no lens shows until the sculpture is drawn.
+  aimOf: () => null, lensAt() {}, setAims() {}, hideLens() {}, lens: null, aimRings: [],
 };
 let stageReady = false;
 function loadStage() {

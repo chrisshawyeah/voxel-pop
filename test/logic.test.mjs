@@ -1046,6 +1046,18 @@ test('the hold lesson is learned only from a forecast really shown', () => {
   assert.equal(learned({}, (inspect, env) => { inspect(0); inspect(-1); env.later(); }), 0, 'nor one left before 300 ms');
 });
 
+test('the stand-in stage answers everything the game asks of the stage before it arrives', () => {
+  // On a slow connection the frames run on the stand-in until js/render.js arrives: a call it lacks
+  // throws in the first frame and stops every frame after it, so the game never moves.
+  const src = mainSrc.slice(mainSrc.indexOf('let stage = {') + 'let stage = '.length);
+  const standIn = new Function(`return ${src.slice(0, src.indexOf('\n};') + 3)}`)();
+  const asked = [...new Set([...mainSrc.matchAll(/\bstage\.([A-Za-z_]\w*)/g)].map(m => m[1]))];
+  assert.ok(asked.length >= 10, 'the game asks the stage for its pieces');
+  for (const name of asked) assert.ok(name in standIn, `the stand-in has stage.${name}`);
+  assert.doesNotThrow(() => { standIn.hideLens(); standIn.lensAt(1, 2); standIn.setAims([]); }, 'the lens calls of every frame');
+  assert.equal(standIn.aimOf(1, 2), null, 'no finger aims before the sculpture is drawn');
+});
+
 test('the forecast in words wraps to fit a phone, under a short condition', () => {
   // A send can strand several crew ("parks 19; strands white 1; strands white 12; ..."): the tip
   // wraps and is never wider than the window less 6 px a side, so the script that keeps it inside
