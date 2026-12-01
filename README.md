@@ -196,10 +196,11 @@ so opening `index.html` straight from the disk does not work):
 
 The sculptures grow with the levels: the teaching levels keep their size (364 to 959 cubes), then
 from about 1,100 cubes on level 4 to 12,700 on the atom, level 20 (`scale` from 1 to 2.45), with
-the crew's numbers grown to match. On the atom a rules tick takes about 0.3 ms on a quiet desktop
-(1 to 3 ms under heavy load), the sight checks keep each cube's answers per view and the cubes that
-hid it, and each colour's cubes in aim order for the view, so a shot costs only the cubes it looks
-past (`aimList()`, `sightCaches()` in `js/logic.js`). On a big sculpture the forecasts under the
+the crew's numbers grown to match. On the atom a rules tick takes 0.3 to 0.7 ms on average on a
+desktop, under 3 ms for 95 ticks in 100; the slowest, up to about 6 ms on a busy machine, are the
+ticks where the turning sculpture reaches a new view (one in seven). The sight checks keep each
+cube's answer for the view and the cubes that hid it, and each colour's cubes in aim order for the
+view, so a shot costs only the cubes it looks past (`aimList()`, `sightCaches()` in `js/logic.js`). On a big sculpture the forecasts under the
 fronts are worked out every 15 changes while shots fly (`BIG_FC` in `js/main.js`).
 
 Each level is dealt from its line in `js/levels.js`; the game never searches. Test players in
