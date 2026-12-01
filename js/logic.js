@@ -52,7 +52,8 @@ export const START_PITCH = pitchUnits(0.39); // about 22 degrees above level
 // While the sculpture turns on its own and crew on the pads have waited SEEK ticks with nothing
 // of their colour in view, the camera swings round to the nearest view that shows a fair part of
 // one of their cubes, or failing that a sliver of one (swing()), and they fire at it; the screen
-// glides there in about a fifth of a second, while the shot flies. The camera stays at that height
+// glides there first and the tick waits for it (swingNext(), js/view.js), so the cube shows as the
+// shot leaves. The camera stays at that height
 // while shots keep flying from it (the underside of a floating sculpture is eaten from below, not
 // one cube per swing), and goes back to the height the player left it at (st.home) once nothing
 // has fired or landed for LINGER ticks, or nobody waits. A shot never takes a cube the camera
@@ -807,9 +808,20 @@ function viewShowing(st, need) {
 // (st.hold), so the cube still shows when the shot lands. A search that found nothing finds
 // nothing again while the board and the crew waiting stay the same, so that answer is kept.
 function swing(st) {
-  for (const s of st.slots) if (s && s.count > 0 && !(s.land > 0) && target(st, s.color) >= 0) return;
-  const miss = `${st.rev} ${st.slots.map(s => (s && s.count > 0 && !(s.land > 0) ? s.color : -1)).join()}`;
-  if (st.swingMiss === miss) return;
+  const v = swingView(st);
+  if (!v) return;
+  if (v === MISS) { st.swingMiss = swingKey(st); return; }
+  st.yaw = v[0]; st.pitch = v[1]; st.seekH = v[1]; st.hold = FLIGHT;
+  if (v[2]) st.sliver = true;
+}
+// Where swing() would take the camera now, [turn, height, sliver], changing nothing on the board:
+// null when nobody waits (someone can fire) or the search is known to find nothing, MISS when the
+// search finds nothing.
+const MISS = [];
+const swingKey = st => `${st.rev} ${st.slots.map(s => (s && s.count > 0 && !(s.land > 0) ? s.color : -1)).join()}`;
+function swingView(st) {
+  for (const s of st.slots) if (s && s.count > 0 && !(s.land > 0) && target(st, s.color) >= 0) return null;
+  if (st.swingMiss === swingKey(st)) return null;
   for (const need of [FACE_NEED, 0, 1]) {
     const v = viewShowing(st, need);
     if (!v) continue;
@@ -817,7 +829,19 @@ function swing(st) {
     if (need === 1) st.sliver = true;
     return;
   }
-  st.swingMiss = miss;
+  return MISS;
+}
+// The view the camera swings to in the next tick (step()), [turn, height], or null when it does not
+// swing then. It changes nothing on the board, so the screen can glide there first and the tick
+// runs once the cube the crew will shoot at shows (js/view.js, js/main.js; 8nov).
+export function swingNext(st) {
+  if (st.hold > 0 || !st.spin || st.quiet < SEEK) return null;
+  const yaw = st.yaw;
+  st.yaw = turned(yaw, st.spin); // step() turns the sculpture before it looks
+  try {
+    const v = swingView(st);
+    return v && v !== MISS ? [v[0], v[1]] : null;
+  } finally { st.yaw = yaw; }
 }
 
 // One tick: the sculpture turns by st.spin, the shots due now land (in the order they left), crew

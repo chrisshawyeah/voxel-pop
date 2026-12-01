@@ -9,6 +9,7 @@ import { Fx } from './fx.js';
 import { Sound, Buzz } from './audio.js';
 import { LEVELS, buildLevel, levelPrint, levelShape } from './levels.js';
 import * as R from './logic.js';
+import * as V from './view.js';
 
 const $ = id => document.getElementById(id);
 const SAVE_KEY = 'crumble-crew.level';             // the level being played, 0 to 19
@@ -767,10 +768,15 @@ function tick(dt) {
     speed = R.pace(st, pressed.size > 0);
     const need = (FIRE_GAP - clock) / speed; // real seconds until the next tick
     if (left < need) { clock += left * speed; break; }
+    viewBeforeTick();
+    // The camera is about to swing round for crew who wait: the screen glides there first and this
+    // tick waits for it, so the cube the swing is for shows when its shot leaves (js/view.js).
+    if (V.swingFirst(look, st)) { clock = FIRE_GAP; break; }
     left -= need; clock = 0;
     const landing = st.slots.some(s => s && s.land > 0);
-    viewBeforeTick();
+    const was = V.viewOf(st);
     const { landed, shots, gone } = R.tickGame(st);
+    V.afterTick(look, was, st);
     for (const shot of shots) launch(shot);
     if (landed.length) afterHit(landed, gone);
     // What a send would do changes when a shot leaves or lands or a crew member lands (and, while
@@ -982,6 +988,7 @@ function frame(now) {
   // (one handled before this frame, or after the page showed and said so first).
   if (wall - lastWall >= AWAY_MS) reopened(lastWall);
   lastWall = wall;
+  V.handFrame(look, dt, att, state === 'play'); // a flick turns on before the ticks, so they look from where it is drawn
   if (state === 'play' && stageReady) tick(dt);
   showView(dt);
   stage.update(dt);
@@ -1027,7 +1034,7 @@ function say(text, ms) {
 // for a level boundary as before.
 // (vendor/RoundedBoxGeometry.js is no longer used but stays in place: older versions still fetch it
 // here before they load a new one.)
-const FRESH = ['css/game.css', 'js/main.js', 'js/render.js', 'js/fx.js', 'js/audio.js', 'js/levels.js', 'js/logic.js', 'js/models.js',
+const FRESH = ['css/game.css', 'js/main.js', 'js/view.js', 'js/render.js', 'js/fx.js', 'js/audio.js', 'js/levels.js', 'js/logic.js', 'js/models.js',
   'vendor/three.module.js', 'vendor/three.core.js'];
 let checking = 0; // when the check out now started (Date.now), 0 when none is
 // The version the page last reloaded to load, and when: "abc1234@1762850000000".
@@ -1115,7 +1122,7 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkForUpdate(); })
 
 // ---------- the view: the player turns and tilts the sculpture ----------
 // The crew hit only what the camera sees, so the view is part of the board (st.yaw, st.pitch and
-// st.spin in js/logic.js) and the screen draws the board's view, smoothed between ticks. A finger
+// st.spin in js/logic.js) and the screen draws the board's view as the rules turn it (js/view.js). A finger
 // or a mouse on the sculpture takes the view: sideways turns the sculpture, up and down tilts the
 // camera, and before every tick while it is held the board takes the view the player sees
 // (att.view, kept in the attempt, so a saved attempt plays back to the same cubes). Let go, a
@@ -1126,12 +1133,7 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkForUpdate(); })
 // bigger, and the crew hit the cube of their colour nearest the middle of the lens (the point under
 // the finger, R.setAim, kept with the view in the attempt). With no finger down they hit the one
 // nearest the front, so turning the sculpture aims them too.
-const TURN_PX = 0.011;  // radians of turn per pixel dragged sideways
-const TILT_PX = 0.007;  // radians of tilt per pixel dragged up or down
-const FLING = 2.4;      // the fastest turn a flick leaves, radians a second
-const REST = 0.9;       // seconds the sculpture stays still after a drag before turning on its own
-const YAW_FOLLOW = 8;   // turning steps (0.7 degrees) the hand moves before the board takes the new view
-const look = { yaw: R.yawRad(R.START_YAW), pitch: R.pitchRad(R.START_PITCH), hand: 'auto', vy: 0, vp: 0, rest: 0 };
+const look = V.newLook(); // the view on the screen and who has it (js/view.js)
 // Where the finger on the stage is now (page pixels), null when none is.
 let aimFinger = null;
 // The aim the rules take before each tick: the point under the finger in aim points, or null.
@@ -1142,65 +1144,29 @@ function aimNow() {
   const q = v => Math.max(-R.AIM_MAX, Math.min(R.AIM_MAX, Math.round(v * R.AIM_UNIT)));
   return [q(a[0]), q(a[1])];
 }
-const sameAim = (a, b) => (!a && !b) || (!!a && !!b && a[0] === b[0] && a[1] === b[1]);
-const wrapPi = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
-const tilted = p => Math.max(R.PITCH_MIN, Math.min(R.PITCH_MAX, p));
 
-// Before each tick: while the player has the sculpture (dragging, a flick, the rest after it), the
-// board takes their view, as far as the rules can tell (the sculpture's turning step, the camera's height,
-// standing still); after the rest the sculpture's own turn comes back one step every other tick.
-function viewBeforeTick() {
-  if (look.hand === 'auto') return;
-  if (look.hand === 'ramp') {
-    if (st.spin >= R.TURN) { look.hand = 'auto'; return; }
-    if (st.tick % 2 === 0) att.view(st.yaw, st.pitch, st.spin + 1);
-    return;
-  }
-  // Held, the rules look from exactly where the sculpture stands, so the board follows the hand to
-  // within YAW_FOLLOW steps (under a degree), not every step, to keep the saved views few.
-  const y = R.yawUnits(look.yaw), p = R.pitchUnits(look.pitch), at = aimNow();
-  const dy = Math.abs(((y - st.yaw + R.YAW_STEPS / 2) % R.YAW_STEPS + R.YAW_STEPS) % R.YAW_STEPS - R.YAW_STEPS / 2);
-  if (st.spin || p !== st.pitch || dy >= YAW_FOLLOW || !sameAim(st.aimAt, at)) att.view(y, p, 0, at);
-}
+// Before each tick: while the player has the sculpture, the board takes their view and aim; after
+// the rest the sculpture's own turn comes back (V.beforeTick).
+const viewBeforeTick = () => V.beforeTick(look, att, aimNow());
 
 // The board takes exactly the view on the screen (an undo's board is from before the send).
 function keepView() {
   if (look.hand === 'ramp') look.hand = 'auto';
   att.view(R.yawUnits(look.yaw), R.pitchUnits(look.pitch), look.hand === 'auto' ? R.TURN : 0, aimNow());
+  look.gy = look.gp = 0; look.to = null;
 }
 
 // A level's start, or a level coming back: the screen shows the board's view as it is. A board
 // left standing still (a page closed mid-drag) takes up its turn again.
 function lookAtBoard() {
-  look.yaw = R.yawRad(st.yaw); look.pitch = R.pitchRad(st.pitch);
+  V.settleOn(look, st);
   if (look.hand !== 'drag') look.hand = st.spin < R.TURN ? 'ramp' : 'auto';
 }
 
+// After the ticks: the screen shows the board's own view, as far as it has turned between two ticks,
+// or the player's (V.boardFrame).
 function showView(dt) {
-  if (look.hand === 'fling') {
-    look.yaw += look.vy * dt;
-    look.pitch = tilted(look.pitch + look.vp * dt);
-    const k = Math.pow(0.03, dt);
-    look.vy *= k; look.vp *= k;
-    if (Math.abs(look.vy) < 0.04 && Math.abs(look.vp) < 0.04) { look.hand = 'rest'; look.rest = REST; }
-  } else if (look.hand === 'rest') {
-    look.rest -= dt;
-    if (look.rest <= 0) {
-      if (state === 'play') { att.view(R.yawUnits(look.yaw), R.pitchUnits(look.pitch), 0); look.hand = 'ramp'; }
-      else look.hand = 'auto';
-    }
-  } else if (look.hand !== 'drag') {
-    if (state === 'play' && st) {
-      // Where the rules' sculpture has turned to between two ticks; any gap to it closes in about 0.2 s.
-      const wantY = R.yawRad(st.yaw + (st.hold > 0 ? 0 : st.spin) * (clock / FIRE_GAP)), wantP = R.pitchRad(st.pitch);
-      const k = Math.exp(-dt * 12);
-      look.yaw = wantY + wrapPi(look.yaw - wantY) * k;
-      look.pitch = wantP + (look.pitch - wantP) * k;
-    } else {
-      if (look.hand === 'ramp') look.hand = 'auto';
-      look.yaw += (R.yawRad(R.TURN) / FIRE_GAP) * dt;
-    }
-  }
+  V.boardFrame(look, dt, st, state === 'play' && !!st, clock / FIRE_GAP, FIRE_GAP);
   stage.setView(look.yaw, look.pitch);
   showLens();
 }
@@ -1232,7 +1198,7 @@ function padTargets() {
     dragged = 0;
     lastX = e.clientX; lastY = e.clientY; lastT = e.timeStamp; vy = vp = 0;
     cv.setPointerCapture(e.pointerId);
-    look.hand = 'drag'; look.vy = look.vp = 0;
+    V.grab(look);
     aimFinger = { x: e.clientX, y: e.clientY };
   });
   // The speed is distance over time, smoothed over about 60 ms, so it does not depend on how often
@@ -1241,18 +1207,17 @@ function padTargets() {
     if (e.pointerId !== finger) return;
     const dx = e.clientX - lastX, dy = e.clientY - lastY, ms = e.timeStamp - lastT;
     const p0 = look.pitch;
-    look.yaw += dx * TURN_PX;
-    look.pitch = tilted(look.pitch + dy * TILT_PX);
+    V.drag(look, dx, dy);
     if (ms > 0) {
       const k = Math.min(1, ms / 60);
-      vy += ((dx * TURN_PX) / (ms / 1000) - vy) * k;
+      vy += ((dx * V.TURN_PX) / (ms / 1000) - vy) * k;
       vp += ((look.pitch - p0) / (ms / 1000) - vp) * k;
     }
     dragged += Math.abs(dx) + Math.abs(dy);
     lastX = e.clientX; lastY = e.clientY; lastT = e.timeStamp;
     aimFinger = { x: e.clientX, y: e.clientY };
   });
-  // Let go: a finger still moving leaves it turning (at most FLING); one that stopped first leaves
+  // Let go: a finger still moving leaves it turning (at most V.FLING); one that stopped first leaves
   // it still.
   const end = e => {
     if (e.pointerId !== finger) return;
@@ -1260,10 +1225,7 @@ function padTargets() {
     aimFinger = null;
     stage.hideLens();
     const still = e.timeStamp - lastT > 90;
-    look.vy = still ? 0 : Math.max(-FLING, Math.min(FLING, vy));
-    look.vp = still ? 0 : Math.max(-FLING / 2, Math.min(FLING / 2, vp));
-    look.hand = Math.abs(look.vy) > 0.04 || Math.abs(look.vp) > 0.04 ? 'fling' : 'rest';
-    look.rest = REST;
+    V.letGo(look, still ? 0 : vy, still ? 0 : vp);
   };
   cv.addEventListener('pointerup', end);
   cv.addEventListener('pointercancel', end);
@@ -1319,12 +1281,6 @@ window.crumble = {
   get sends() { return att.sends.length; }, get undos() { return att.undos; },
   get clean() { return !!(cleanMask & bit(current)); }, get stars() { return bestStars[current]; }, get speed() { return speed; },
   get drawn() { return { shots: fx.shots.length, cubes: stage.shown }; },
-  get view() { return { yaw: st.yaw, pitch: st.pitch, spin: st.spin, hand: look.hand, shown: [look.yaw, look.pitch] }; },
-  // Where a finger aims (the rules' st.aimAt), the lens on screen, the cubes the crew would hit with
-  // where each shows on the page, and how many rings the lens draws.
-  get aim() {
-    return { at: st.aimAt, finger: aimFinger, lens: stage.lens && { ...stage.lens }, targets: padTargets().map(i => ({ cell: i, ...stage.screen(i) })), rings: stage.aimRings.filter(m => m.visible).length };
-  },
   snapshot,
   start: n => start(n, true), send: onSend, undo, checkForUpdate,
 };
