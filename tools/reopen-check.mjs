@@ -193,7 +193,8 @@ async function half(level = 2, { keys = false, init = null } = {}) {
   const now = await snap(page);
   ok(JSON.stringify(now) === JSON.stringify(was), 'C. the level is untouched');
   const d2 = s.docs;
-  await page.locator('#again').click({ timeout: 20000 });
+  await page.locator('#again').click({ timeout: 20000 }); // every level ...
+  await page.locator('#restart').click({ timeout: 20000 }); // ... and Restart: a level boundary
   const re2 = await reloadedTo(page, s, d2);
   ok(re2 && (await build(page)) === 'bbb2222', `C. "Start it again" loaded the new version (${re2 ? await build(page) : 'no reload'})`);
   await ctx.close();
@@ -210,7 +211,8 @@ async function half(level = 2, { keys = false, init = null } = {}) {
   const now = await snap(page);
   ok(now.sends === was.sends && now.state === 'play', `D. still mid-level, ${now.sends} sends`);
   const d3 = s.docs;
-  await page.locator('#again').click({ timeout: 20000 });
+  await page.locator('#again').click({ timeout: 20000 }); // every level ...
+  await page.locator('#restart').click({ timeout: 20000 }); // ... and Restart: a level boundary
   ok(await reloadedTo(page, s, d3), 'D. and the next level boundary loaded it');
   await ctx.close();
 }

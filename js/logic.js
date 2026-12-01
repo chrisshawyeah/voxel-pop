@@ -27,7 +27,7 @@
 
 export const START_SLOTS = 5; // launch pads, unless the level says otherwise (pads: in levels.js)
 export const FLIGHT = 9;      // ticks from a shot leaving its pad to landing (9 x 1/30 s = 0.3 s)
-export const FAST = 3;        // how much faster the ticks run while there is nothing to send (pace)
+export const FAST = 4;        // how much faster the ticks run while there is nothing to send (pace)
 // Which version of these rules a saved attempt was played under (js/main.js keeps it with the
 // save). Add one whenever a change here makes the same sends end on a different board, so a level
 // left half-played under the old rules starts again instead of coming back wrong.
@@ -75,9 +75,10 @@ export const index = (st, x, y, z) => x + st.sx * (y + st.sy * z);
 
 // The one targeting rule, used by the game, the checks and the test players alike: of the cubes
 // a crew member can hit now (seen by the camera, seen()), it takes the one nearest the front, the
-// nearest the camera, so turning the sculpture aims the crew; while a finger is on the sculpture,
-// the one nearest the point under it, the middle of the lens the screen shows above the thumb
-// (st.aimAt, setAim(), aimDistance()). It depends on the view only through the board's own st.yaw,
+// nearest the camera, so turning the sculpture aims the crew. With an aim set (st.aimAt, setAim(),
+// aimDistance()) it takes the one nearest that point instead: the game no longer sets one (the lens
+// above the thumb that did went on 1dec), but an attempt saved from 27nov to 1dec keeps the aims of
+// its finger and plays back with them. It depends on the view only through the board's own st.yaw,
 // st.pitch and st.aimAt, so the same taps, turns and aims give the same board every time.
 // order[i] is cell i's place in the old rule (highest first, then farthest from the middle): it
 // depends only on the grid's size, and js/levels.js still deals the crew by it.
