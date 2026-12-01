@@ -148,7 +148,7 @@ export function makeBoard(model) {
     out: new Uint8Array(cells.length), taken: new Uint8Array(cells.length), side: new Uint8Array(cells.length),
     // What the sight checks found for each cube in this view (plainView(), faceView(), shows()):
     // made the first time they are asked (sightCaches()), never copied with the board.
-    qKey: null,
+    qKey: null, slotOf: null, cubes: 0,
     reachR, topY,
     // How many shots a crew member fires a tick (volleyFor()): more on a bigger sculpture, so a
     // level takes about as long to play whatever its size.
@@ -168,9 +168,13 @@ export function makeBoard(model) {
     seekH: -2, sliver: false, swingMiss: '', camD: new Float64Array(PITCH_STEPS).fill(-1), hold: 0,
     columns: [], slots: Array(START_SLOTS).fill(null),
   };
+  // Each cube's place in the sight checks' memory (sightCaches()): cubes are never added to a board,
+  // so this is fixed and every copy shares it.
+  st.slotOf = new Int32Array(cells.length).fill(-1);
   for (let i = 0; i < cells.length; i++) {
-    if (cells[i]) { st.remaining[cells[i] - 1]++; st.total++; }
+    if (cells[i]) { st.remaining[cells[i] - 1]++; st.slotOf[i] = st.total++; }
   }
+  st.cubes = st.total;
   st.volley = volleyFor(st.total);
   // The first cube along every line, from every side.
   for (let s = 0; s < SIDES; s++) {
@@ -194,13 +198,17 @@ export function makeBoard(model) {
   return st;
 }
 
-export function cloneBoard(st) {
+export function cloneBoard(st, sight = true) {
+  const c = sight && st.qKey; // the sight checks' memory goes with the copy unless asked not to (the undo stack)
   return {
     ...st,
     cells: Uint8Array.from(st.cells),
     out: Uint8Array.from(st.out),
     taken: Uint8Array.from(st.taken), side: Uint8Array.from(st.side),
-    qKey: null, qBlock: null, fKey: null, fN: null, fBlock: null, fRev: null, sKey: null, sN: null, sBlock: null, sRev: null, fMore: null, sMore: null,
+    qKey: c ? st.qKey.slice() : null, qBlock: c ? st.qBlock.slice() : null,
+    fKey: c ? st.fKey.slice() : null, fN: c ? st.fN.slice() : null, fBlock: c ? st.fBlock.slice() : null, fRev: c ? st.fRev.slice() : null,
+    sKey: c ? st.sKey.slice() : null, sN: c ? st.sN.slice() : null, sBlock: c ? st.sBlock.slice() : null, sRev: c ? st.sRev.slice() : null,
+    fMore: c ? new Map(st.fMore) : null, sMore: c ? new Map(st.sMore) : null,
     aimKey: Float64Array.from(st.aimKey), aimCell: Int32Array.from(st.aimCell),
     memo: null, memoRev: -1, aimLists: [],
     power: st.power ? { ...st.power } : null,
@@ -382,12 +390,18 @@ function sideMask(st) {
   return m;
 }
 
-// The sight checks' memory for each cell, made the first time a check runs on a board: a key (0
-// for none) saying which view and faces the answer is for, and the cubes that blocked its lines.
-// A copy of the board (cloneBoard()) starts with none, so the undo stack and the forecast's copies
-// of a big sculpture cost only its cubes, not this.
+// The sight checks' memory for each cube (st.slotOf), made the first time a check runs on a board:
+// a key (0 for none) saying which view and faces the answer is for, and the cubes that blocked its
+// lines. A copy of the board (cloneBoard()) takes it along, so the forecast's copies start knowing
+// what this board knows; the undo stack's copies leave it behind (they are rarely played again).
 function sightCaches(st) {
-  const n = st.cells.length;
+  if (!st.slotOf) { // a board from an older copy: number its cubes now
+    st.slotOf = new Int32Array(st.cells.length).fill(-1);
+    let k = 0;
+    for (let i = 0; i < st.cells.length; i++) if (st.cells[i]) st.slotOf[i] = k++;
+    st.cubes = k;
+  }
+  const n = st.cubes;
   Object.assign(st, {
     qKey: new Int32Array(n), qBlock: new Int32Array(n),
     fKey: new Int32Array(n), fN: new Uint8Array(n), fBlock: new Int32Array(n * F_KEEP), fRev: new Int32Array(n),
@@ -402,9 +416,9 @@ function plainView(st, i, m) {
   const bits = st.side[i] & m;
   if (!bits) return false;
   if (!st.qKey) sightCaches(st);
-  const key = viewKey(st) * 64 + bits + 1;
-  if (st.qKey[i] === key) {
-    const b = st.qBlock[i];
+  const key = viewKey(st) * 64 + bits + 1, u = st.slotOf[i];
+  if (st.qKey[u] === key) {
+    const b = st.qBlock[u];
     if (b < 0 || (b >= 0 && st.cells[b])) return b === -1;
   }
   const v = viewDir(st);
@@ -418,7 +432,7 @@ function plainView(st, i, m) {
   const px = (i % sx) + 0.5 + n[0] * 0.5, py = (Math.floor(i / sx) % sy) + 0.5 + n[1] * 0.5, pz = Math.floor(i / (sx * sy)) + 0.5 + n[2] * 0.5;
   const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
   const b = lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L);
-  st.qKey[i] = key; st.qBlock[i] = b;
+  st.qKey[u] = key; st.qBlock[u] = b;
   return b === -1;
 }
 
@@ -485,17 +499,17 @@ function faceView(st, i) {
   if (!open) return false;
   if (!st.qKey) sightCaches(st);
   const need = st.sliver ? 1 : FACE_NEED;
-  const key = (viewKey(st) * 64 + open) * 2 + need;
-  const base = i * F_KEEP;
-  if (st.fKey[i] === key) {
-    const k = st.fN[i];
+  const key = (viewKey(st) * 64 + open) * 2 + need, u = st.slotOf[i];
+  const base = u * F_KEEP;
+  if (st.fKey[u] === key) {
+    const k = st.fN[u];
     if (k === 255) return true;
     let still = true;
-    if (k > F_KEEP) { for (const b of st.fMore.get(i)) if (!st.cells[b]) { still = false; break; } }
+    if (k > F_KEEP) { for (const b of st.fMore.get(u)) if (!st.cells[b]) { still = false; break; } }
     else for (let q = 0; q < k && still; q++) { const b = st.fBlock[base + q]; if (b >= 0 && !st.cells[b]) still = false; }
     if (still) return false;
   }
-  st.fKey[i] = key; st.fRev[i] = st.rev;
+  st.fKey[u] = key; st.fRev[u] = st.rev;
   let more = null;
   const C = camPos(st), { sx, sy } = st;
   const cx = (i % sx) + 0.5, cy = (Math.floor(i / sx) % sy) + 0.5, cz = Math.floor(i / (sx * sy)) + 0.5;
@@ -513,7 +527,7 @@ function faceView(st, i) {
       const px = fx + (ax === 1 ? b2 : ax === 2 ? a : 0), py = fy + (ax === 2 ? b2 : ax === 0 ? a : 0), pz = fz + (ax === 0 ? b2 : ax === 1 ? a : 0);
       const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
       const b = lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L);
-      if (b === -1) { if (++clear >= need) { st.fN[i] = 255; return true; } continue; }
+      if (b === -1) { if (++clear >= need) { st.fN[u] = 255; return true; } continue; }
       if (more) { if (!more.includes(b)) more.push(b); continue; }
       let w = 0; // each blocking cube kept once
       while (w < k && st.fBlock[base + w] !== b) w++;
@@ -522,8 +536,8 @@ function faceView(st, i) {
       more = Array.from(st.fBlock.subarray(base, base + F_KEEP)); more.push(b); k = F_KEEP + 1;
     }
   }
-  st.fN[i] = k;
-  if (more) st.fMore.set(i, more);
+  st.fN[u] = k;
+  if (more) st.fMore.set(u, more);
   return false;
 }
 
@@ -543,16 +557,16 @@ function shows(st, i) {
   const open = openFaces(st, i);
   if (!open) return false;
   if (!st.qKey) sightCaches(st);
-  const key = viewKey(st) * 64 + open + 1;
-  if (st.sKey[i] === key) {
-    const k = st.sN[i], base = i * F_KEEP;
+  const key = viewKey(st) * 64 + open + 1, u = st.slotOf[i];
+  if (st.sKey[u] === key) {
+    const k = st.sN[u], base = u * F_KEEP;
     if (k === 255) return true;
     let still = true;
-    if (k > F_KEEP) { for (const b of st.sMore.get(i)) if (!st.cells[b]) { still = false; break; } }
+    if (k > F_KEEP) { for (const b of st.sMore.get(u)) if (!st.cells[b]) { still = false; break; } }
     else for (let q = 0; q < k && still; q++) if (!st.cells[st.sBlock[base + q]]) still = false;
     if (still) return false;
   }
-  st.sKey[i] = key; st.sRev[i] = st.rev;
+  st.sKey[u] = key; st.sRev[u] = st.rev;
   return showsAt(st, i, open, camPos(st), true);
 }
 // What shows() asks, from the camera at C and for the open faces `open`. It stops once even every
@@ -560,7 +574,7 @@ function shows(st, i) {
 // time for a cube that does not show. With `keep`, the answer is kept for shows(): the cubes that
 // blocked a line tried (each once), or 255 when it shows.
 function showsAt(st, i, open, C, keep) {
-  const { sx, sy } = st, base = i * F_KEEP, G = SHOW_GRID * SHOW_GRID;
+  const { sx, sy } = st, u = keep ? st.slotOf[i] : 0, base = u * F_KEEP, G = SHOW_GRID * SHOW_GRID;
   const cx = (i % sx) + 0.5, cy = (Math.floor(i / sx) % sy) + 0.5, cz = Math.floor(i / (sx * sy)) + 0.5;
   const facing = [0, 0, 0, 0, 0, 0];
   let most = 0;
@@ -594,9 +608,9 @@ function showsAt(st, i, open, C, keep) {
       more = Array.from(st.sBlock.subarray(base, base + F_KEEP)); more.push(b); k = F_KEEP + 1;
     }
     share += (clear / G) * facing[f];
-    if (share >= SHOW_MIN) { if (keep) st.sN[i] = 255; return true; }
+    if (share >= SHOW_MIN) { if (keep) st.sN[u] = 255; return true; }
   }
-  if (keep) { st.sN[i] = k; if (more) st.sMore.set(i, more); }
+  if (keep) { st.sN[u] = k; if (more) st.sMore.set(u, more); }
   return false;
 }
 
@@ -1137,7 +1151,7 @@ export class Attempt {
 
   // Sends the front of line `col` the way deploy() does; null when it cannot go.
   send(col, land = 0) {
-    const copy = cloneBoard(this.board);
+    const copy = cloneBoard(this.board, false);
     const d = deploy(this.board, col, land);
     if (!d) return null;
     this.before.push(copy);
@@ -1151,7 +1165,7 @@ export class Attempt {
   // it cannot be used.
   power(arg = -1) {
     if (!canPower(this.board, arg)) return null;
-    const copy = cloneBoard(this.board);
+    const copy = cloneBoard(this.board, false);
     const r = usePower(this.board, arg);
     this.before.push(copy);
     this.sends.push([-1, copy.tick, arg]);

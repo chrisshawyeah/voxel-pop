@@ -67,6 +67,8 @@
   </script>
   <main class="stage" id="stage">
     <canvas id="gl"></canvas>
+    <!-- the level's power-up, one use (js/main.js showPower) -->
+    <button class="power" id="power" type="button" hidden><svg class="pi" viewBox="0 0 24 24" aria-hidden="true"></svg><span class="w"><b id="power-name"></b><small id="power-sub"></small></span></button>
     <div class="loading" id="loading"><div class="shape"><span class="cubes"><i></i><i></i><i></i></span><b id="loading-words">Building the sculpture</b></div></div>
     <div class="hint" id="hint" role="status" hidden></div>
     <div class="banner" id="banner" role="status" hidden></div>

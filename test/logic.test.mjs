@@ -7,12 +7,12 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeBoard, cloneBoard, removeCube, deploy, fire, step, settle, launch, target, isJammed, isWon, canFire, canReach, purgeCleared, isExposed, freeSlot, FLIGHT, tickGame, advance, forecast, forecastKey, fates, busy, revealLone, checkOf, pace, Attempt, FAST,
   setView, seen, camPos, lookAt, pitchUnits, pitchRad, YAW_STEPS, START_YAW, START_PITCH, PITCH_STEPS, TURN, SEEK, STALL,
-  setAim, aimDistance, AIM_UNIT } from '../js/logic.js';
+  setAim, aimDistance, AIM_UNIT, usePower, canPower, volleyFor, VOLLEY_CUBES, RULES } from '../js/logic.js';
 import { pixels, facePixels } from '../tools/sight.mjs';
 import { checkTraps, findTraps } from '../tools/traps.mjs';
 import { LEVELS, buildLevel, dealLevel, levelPrint, levelShape, rng } from '../js/levels.js';
 import { MODELS } from '../js/models.js';
-import { plan, greedy, greedyCheck, hastyCheck, hastyGreedy, lineHolds, playLine, onClock, earlyParks, forecastFirst, backtrack, forecastCheck, hastyForecastCheck, backtrackCheck, firingTime, curveMisses, GAPS, LAND, GREEDY_PLAYS, PARK_MIN } from '../tools/players.mjs';
+import { plan, greedy, greedyCheck, hastyCheck, hastyGreedy, lineHolds, playLine, onClock, earlyParks, forecastFirst, backtrack, forecastCheck, hastyForecastCheck, backtrackCheck, powerCheck, curveChecks, firingTime, curveMisses, GAPS, LAND, GREEDY_PLAYS, PARK_MIN } from '../tools/players.mjs';
 
 const at = (m, x, y, z) => x + m.sx * (y + m.sy * z);
 const solid = (n, color = 1) => ({ sx: n, sy: n, sz: n, cells: new Uint8Array(n * n * n).fill(color), palette: ['#f00', '#0f0', '#00f'] });
@@ -1150,6 +1150,112 @@ test('the atom: crew the forecast says will park fill its three pads, and undo g
   assert.deepEqual([a.board.tick, a.board.h1, a.board.h2, a.board.columns, a.board.slots], [before.tick, before.h1, before.h2, before.columns, before.slots]);
 });
 
+// ---------- power-ups (js/logic.js usePower) ----------
+// A green cube sealed in by six red, one pad, and a line with green in front of red: sending green
+// parks it on the only pad, and that is out of room. Each power-up gets a player out of it.
+const sealed = (kind, cols = [[crew(0, 1, 1), crew(1, 0, 6)]]) => {
+  const st = makeBoard(covered(2, 1));
+  st.slots = [null];
+  st.columns = cols.map((c, ci) => c.map(s => ({ ...s, home: ci })));
+  st.power = { kind, left: 1 };
+  return st;
+};
+
+test('the extra pad: one more pad for the rest of the level, once, and undo gives it back', () => {
+  const a = new Attempt(sealed('pad'));
+  a.send(0);
+  settle(a.board);
+  assert.equal(isJammed(a.board), true, 'green parks on the only pad');
+  assert.equal(canPower(a.board, 0), false, 'the pad takes no line or pad');
+  assert.ok(a.power(-1));
+  assert.deepEqual([a.board.slots.length, a.board.power.left, isJammed(a.board)], [2, 0, false]);
+  assert.equal(a.power(-1), null, 'used once');
+  a.send(0);
+  settle(a.board);
+  assert.equal(isWon(a.board), true, 'red opens the core and green on its pad finishes it');
+  a.undo(); a.undo();
+  assert.deepEqual([a.board.slots.length, a.board.power.left, a.undos], [1, 1, 2], 'undo takes the use back like a send');
+});
+
+test('a swap brings the crew member behind a line\'s front forward, and shows a "?" that comes to the front', () => {
+  const st = sealed('swap');
+  assert.equal(canPower(st, 1), false, 'no such line');
+  assert.ok(usePower(st, 0));
+  assert.deepEqual(st.columns[0].map(s => s.color), [0, 1], 'red is now in front of green');
+  deploy(st, 0); settle(st); deploy(st, 0); settle(st);
+  assert.equal(isWon(st), true);
+  const hid = sealed('swap', [[crew(0, 1, 1), { ...crew(1, 0, 6), hidden: true }]]);
+  const r = usePower(hid, 0);
+  assert.equal(r.revealed, hid.columns[0][0]);
+  assert.equal(hid.columns[0][0].hidden, false);
+  assert.equal(canPower(sealed('swap', [[crew(0, 1, 1)], [crew(1, 0, 6)]]), 0), false, 'a line of one has nobody to swap with');
+});
+
+test('a lift takes a crew member off its pad back to the front of its line, with the shots it has left', () => {
+  const st = sealed('lift', [[crew(0, 1, 1)], [crew(1, 0, 6)]]);
+  deploy(st, 0); settle(st);
+  assert.equal(isJammed(st), true);
+  const r = usePower(st, 0);
+  assert.deepEqual([r.kind, r.line, st.slots[0], st.columns[0][0].id, st.columns[0][0].count], ['lift', 0, null, 0, 1]);
+  deploy(st, 1); settle(st); deploy(st, 0); settle(st);
+  assert.equal(isWon(st), true);
+});
+
+test('a power-up used is kept with the attempt: a save plays it again, and a broken one is turned down', () => {
+  const start = sealed('pad');
+  const a = new Attempt(cloneBoard(start));
+  a.send(0); advance(a.board, 40); a.power(-1); advance(a.board, 45); a.send(0); advance(a.board, 300);
+  const save = a.save();
+  assert.deepEqual(save.sends[1], [-1, 40, -1]);
+  const b = Attempt.restore(start, save);
+  assert.ok(b);
+  assert.deepEqual(checkOf(b.board), checkOf(a.board));
+  assert.equal(isWon(b.board), true);
+  for (const bad of [[-1, 40], [-1, 40, 3], [-1, 40, -1, 0], [-2, 40]]) {
+    const broken = { ...save, sends: [save.sends[0], bad, save.sends[2]] };
+    assert.equal(Attempt.restore(start, broken), null, JSON.stringify(bad));
+  }
+});
+
+test('the follower who uses its power-up gets out of a jam the one who never uses it loses', () => {
+  for (const kind of ['pad', 'swap']) {
+    assert.equal(forecastFirst(sealed(kind), rng(1)).win, false, `${kind}: never using it`);
+    const r = forecastFirst(sealed(kind), rng(1), LAND, true);
+    assert.deepEqual([r.win, r.used], [true, true], `${kind}: using it`);
+  }
+  // A lift puts green back in front of red; with nothing else to send, it parks again.
+  assert.equal(forecastFirst(sealed('lift'), rng(1), LAND, true).win, false);
+  assert.equal(backtrack(sealed('pad'), rng(1)).win, false, 'no undo gets out of a one-line jam');
+  assert.equal(backtrack(sealed('pad'), rng(1), 50, LAND, true).win, true);
+  // The planning player: no win without the power-up, one with it, written into its line.
+  assert.equal(plan(sealed('pad')).win, false);
+  const p = plan(sealed('pad'), { power: true });
+  assert.equal(p.win, true);
+  assert.ok(p.line.some(x => typeof x === 'object' && x.power === -1), JSON.stringify(p.line));
+  for (const gap of GAPS) assert.equal(playLine(sealed('pad'), p.line, gap), true, `the line with its power-up holds at ${gap} ms`);
+});
+
+test('a bigger sculpture fires more shots a tick, one cube each, so it plays in about the same time', () => {
+  assert.deepEqual([volleyFor(364), volleyFor(VOLLEY_CUBES * 1.4), volleyFor(VOLLEY_CUBES * 10)], [1, 1, 10]);
+  const st = makeBoard(solid(14));
+  assert.equal(st.volley, volleyFor(14 ** 3));
+  st.slots = [null]; st.columns = [[crew(0, 0, 50)]];
+  deploy(st, 0);
+  const r = step(st);
+  assert.equal(r.shots.length, st.volley, 'one shot per volley');
+  assert.equal(new Set(r.shots.map(s => s.cell)).size, st.volley, 'each at its own cube');
+  assert.ok(RULES >= 11);
+});
+
+test('a sculpture at scale 1 is cube for cube what it was, and a bigger one keeps its colours and grows its cubes', () => {
+  for (const name of ['atom', 'pagoda', 'donut']) {
+    const a = MODELS[name](), b = MODELS[name](2);
+    assert.deepEqual(b.names, a.names, name);
+    const n = m => m.cells.reduce((k, v) => k + (v ? 1 : 0), 0);
+    assert.ok(n(b) > 6 * n(a) && n(b) < 10 * n(a), `${name}: ${n(a)} cubes, then ${n(b)}`);
+  }
+});
+
 test('playLine sends a line with the sends overlapping in time, and says when it loses', () => {
   // A green cube sealed in by six red. Red first wins whatever the gap between sends; green first
   // on a board with one pad parks green on it, and that is out of room.
@@ -1198,11 +1304,16 @@ for (let n = 0; n < LEVELS.length; n++) {
     const hasty = hastyCheck(L.board);
     // The hasty follower is only printed, never checked, and on the big boards it is by far the slowest
     // measure (most of an hour for the treasure chest): measured with HASTY_FOLLOWER=1.
-    const fc = forecastCheck(L.board), back = backtrackCheck(L.board);
+    // The curve's players (tools/players.mjs curveChecks): on a level built around its power-up
+    // (`needs`) they use it, and the follower who never uses it must win rarely; elsewhere they never
+    // use it, and the one who does is only printed.
+    const { fc, back, bare } = curveChecks(def, L.board);
+    const used = def.needs ? fc : powerCheck(L.board);
     const fch = process.env.HASTY_FOLLOWER ? hastyForecastCheck(L.board) : { rate: '-' };
     measured[n] = { fc: fc.rate, undos: back.undos };
     const [lo, hi] = def.greedy;
-    console.log(`  L${n + 1} ${def.name}: ${L.board.total} cubes, ${L.shooters} crew, ${def.pads} pads, ${hidden} "?", plan wins in ${p.boards} boards, fires in ${fire.toFixed(1)} s; of ${GREEDY_PLAYS}: greedy ${rate}% (band ${lo}-${hi}%) hasty ${hasty}%; forecast follower ${fc.rate}% (band ${def.follow.join('-')}%, ${fc.sends} sends), hasty ${fch.rate}%; with undo ${back.rate}%, median ${back.undos ?? '-'} undos (at most ${def.undos}), ${back.sends} sends`);
+    console.log(`  L${n + 1} ${def.name}: ${L.board.total} cubes (${L.board.volley} a tick), ${L.shooters} crew, ${def.pads} pads, ${hidden} "?", ${def.power}${def.needs ? ' needed' : ''}, plan wins in ${p.boards} boards, fires in ${fire.toFixed(1)} s; of ${GREEDY_PLAYS}: greedy ${rate}% (band ${lo}-${hi}%) hasty ${hasty}%; forecast follower ${fc.rate}% (band ${def.follow.join('-')}%, ${fc.sends} sends), never using the power-up ${bare.rate}%, using it ${used.rate}%, hasty ${fch.rate}%; with undo ${back.rate}%, median ${back.undos ?? '-'} undos (at most ${def.undos}), ${back.sends} sends`);
+    if (def.needs) assert.ok(bare.rate >= def.bare[0] && bare.rate <= def.bare[1], `without its power-up the forecast follower wins ${bare.rate}%, outside ${def.bare.join('-')}%`);
     assert.ok(rate >= lo && rate <= hi, `greedy wins ${rate}%, outside ${lo}-${hi}%`);
     if (n >= 3) assert.ok(rate < 100, 'after level 3 a greedy player must lose sometimes');
     // Rushing never wins much more often than waiting, and from level 2 on it loses sometimes.

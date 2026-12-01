@@ -260,7 +260,70 @@ function showBoard(build = false) {
   for (const f of st.flying) shotFor(f);
   showReach(); teach();
   $('undo').disabled = !att.canUndo;
+  armed = null; showPower();
 }
+
+// ---------- the level's power-up (js/logic.js usePower) ----------
+// One per level, set by the level, used once: an extra pad straight away; a swap or a lift asks for
+// a line or a pad first (`armed`; a tap on the button again puts it away). Out of room, a pad or a
+// lift glows and the message offers it. Using it is a move like a send: undo takes it back.
+const POWER_LOOK = {
+  pad: { name: 'Extra pad', ask: '', icon: '<rect x="3.5" y="7" width="17" height="13" rx="4"/><path d="M12 1.5v7M8.5 5h7"/>' },
+  swap: { name: 'Swap', ask: 'Tap a line', icon: '<path d="M7 4v13M3.5 13.5 7 17l3.5-3.5"/><path d="M17 20V7M13.5 10.5 17 7l3.5 3.5"/>' },
+  lift: { name: 'Lift', ask: 'Tap a pad', icon: '<rect x="4" y="13" width="16" height="8" rx="3"/><path d="M12 11V2.5M8.5 6 12 2.5 15.5 6"/>' },
+};
+let armed = null; // 'swap' or 'lift' while the power-up waits for a line or a pad
+// True when the power-up would get a player out of room going again: a pad, or a lift.
+const powerRescues = () => !!st.power && st.power.left > 0 && (st.power.kind === 'pad' ? R.canPower(st, -1) : st.power.kind === 'lift') && st.columns.some(c => c.length);
+function showPower() {
+  const el = $('power'), p = st && st.power;
+  el.hidden = !p;
+  $('queues').classList.toggle('pick', armed === 'swap');
+  $('pads').classList.toggle('pick', armed === 'lift');
+  if (!p) return;
+  const look = POWER_LOOK[p.kind], left = p.left > 0;
+  if (el._kind !== p.kind) { el._kind = p.kind; el.querySelector('svg').innerHTML = look.icon; }
+  $('power-name').textContent = armed ? look.ask : look.name;
+  $('power-sub').textContent = armed ? 'tap here to cancel' : left ? '1 use' : 'used';
+  el.classList.toggle('used', !left);
+  el.classList.toggle('armed', !!armed);
+  el.classList.toggle('glow', state === 'jam' && powerRescues());
+  el.setAttribute('aria-disabled', String(!left));
+  el.setAttribute('aria-label', armed ? `${look.ask} to ${p.kind === 'swap' ? 'swap its front two crew' : 'lift its crew member back to its line'}, or tap here to cancel` : `${look.name}, power-up, ${left ? 'one use' : 'used'}`);
+}
+function onPower() {
+  sound.unlock();
+  if ((state !== 'play' && state !== 'jam') || !stageReady || !st.power || !(st.power.left > 0)) { sound.nope(); return; }
+  closePreview(); inspect(-1);
+  if (st.power.kind === 'pad') { usePowerNow(-1); return; }
+  armed = armed ? null : st.power.kind;
+  showPower();
+}
+function usePowerNow(arg) {
+  const r = att.power(arg);
+  armed = null;
+  if (!r) { sound.nope(); buzz.tick(); showPower(); return; }
+  sound.send(); buzz.tick();
+  if (state === 'jam') { state = 'play'; jamClock = 0; padEls.forEach(p => p.classList.remove('stuck')); say('', 0); }
+  boardChanged(true);
+  saveAttempt();
+  $('undo').disabled = false;
+  if (r.kind === 'pad') {
+    renderPads();
+    if (!calm()) padEls.at(-1).animate([{ transform: 'scale(0.3)', opacity: 0 }, { transform: 'scale(1.08)', opacity: 1, offset: 0.7 }, { transform: 'none' }], { duration: 360, easing: 'ease-out' });
+    announce(`Pad ${r.slot + 1} added`);
+  } else if (r.kind === 'lift') {
+    padState[r.slot] = null;
+    renderPad(r.slot); renderQueues();
+    announce(`${crewName(r.shooter)} lifted back to line ${r.line + 1}`);
+  } else {
+    renderQueues();
+    if (r.revealed) sound.reveal();
+    announce(`Line ${r.line + 1}: ${crewName(st.columns[r.line][0])} now in front`);
+  }
+  showReach(); teach(); showPower();
+}
+$('power').addEventListener('click', onPower);
 
 // ---------- crew ----------
 const TICK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 5 8.8l4.6-5.6"/></svg>';
@@ -390,10 +453,12 @@ function closePreview() {
 function renderPads() {
   const box = $('pads');
   box.innerHTML = '';
-  padEls = st.slots.map(() => {
+  box.classList.toggle('six', st.slots.length > 5); // an extra pad on a level of five: six still fit
+  padEls = st.slots.map((_, i) => {
     const pad = document.createElement('div');
     pad.className = 'pad';
     pad.setAttribute('role', 'img');
+    pad.addEventListener('click', () => { if (armed === 'lift') { if (st.slots[i]) usePowerNow(i); else sound.nope(); } }); // the lift's pad
     box.appendChild(pad);
     return pad;
   });
@@ -490,15 +555,19 @@ function announce(text) {
 // A crew member already on a pad shows "parks N" as soon as a send has made it certain to park
 // (R.fates: the board run on until nothing moves, once per send or undo, since nothing else
 // changes where it is going; it is also what R.forecast compares with to find who a send strands).
-let rev = 0, fcAt = '', fates = new Map();
+let rev = 0, sentRev = 0, fcAt = '', fates = new Map();
 const fcKinds = new Map(); // crew of the same colour and number fare the same
 let inspecting = -1;       // the line whose front shows its forecast now, -1 when none
 const marksShown = () => current <= TEACH_UNTIL || !(taught & HOLD);
-const fcStamp = () => (st.flying.length ? `${rev}@${st.tick}` : `${rev}`);
+// On a big sculpture (several shots a tick, R.volleyFor) one forecast runs the rules for hundreds
+// of ticks, so while shots fly it is worked out again every BIG_FC changes, not every tick; once
+// they have landed it is exact again.
+const BIG_FC = 15;
+const fcStamp = () => (!st.flying.length ? `${rev}` : st.volley > 1 ? `${sentRev}~${Math.floor(rev / BIG_FC)}` : `${rev}@${st.tick}`);
 
 function boardChanged(sent) {
   rev++;
-  if (sent) fates = R.fates(st);
+  if (sent) { sentRev++; fates = R.fates(st); }
 }
 function forecastFor(ci) {
   const s = st.columns[ci]?.[0];
@@ -520,7 +589,7 @@ const fcWords = f => (!f ? 'no free pad' : `${fcHead(f)}, ${IF_NONE}`);
 let labelAt = '', labelMs = 0;
 function labelFronts(now = false) {
   const t = performance.now();
-  if (!now && (labelAt === fcStamp() || (!marksShown() && t - labelMs < 500))) return;
+  if (!now && (labelAt === fcStamp() || (!marksShown() && t - labelMs < (st.volley > 1 ? 1500 : 500)))) return;
   labelAt = fcStamp(); labelMs = t;
   fronts.forEach((el, ci) => {
     const s = st.columns[ci]?.[0];
@@ -714,6 +783,7 @@ function teach() {
 // ---------- the one thing the player does: send the front of a line up to a pad ----------
 function onSend(ci) {
   sound.unlock();
+  if (armed === 'swap') { if (R.canPower(st, ci)) usePowerNow(ci); else { sound.nope(); buzz.tick(); } return; } // the swap's line
   if (state !== 'play' || !st.columns[ci]?.length || !stageReady) return;
   if (R.freeSlot(st) < 0) {
     sound.nope(); buzz.tick();
@@ -931,7 +1001,10 @@ function jam() {
   closePreview(); inspect(-1); teach();
   padEls.forEach(p => p.classList.add('stuck'));
   saveAttempt();
-  say(att.canUndo ? 'Out of room. Tap to undo your last send.' : 'Out of room. Tap to try again.', 0);
+  armed = null; showPower();
+  const kind = st.power && st.power.kind;
+  if (powerRescues()) say(`Out of room. ${kind === 'pad' ? 'Use your extra pad' : 'Lift a crew member off a pad'}, or tap to ${att.canUndo ? 'undo' : 'try again'}.`, 0);
+  else say(att.canUndo ? 'Out of room. Tap to undo your last send.' : 'Out of room. Tap to try again.', 0);
 }
 
 // The tap after running out of room, on the ending, or with a line's preview open, anywhere but
@@ -955,6 +1028,7 @@ window.addEventListener('click', e => {
   }
   if (state !== 'jam' && state !== 'done') return;
   if (e.target instanceof Element && e.target.closest('.top')) return;
+  if (state === 'jam' && e.target instanceof Element && (e.target.closest('#power') || (armed && e.target.closest('#pads, #queues')))) return; // the power-up, and the pad or line it asks for
   if (state === 'jam' && e.target instanceof Element && e.target.closest('#queues .rear')) return;
   if (e.target === $('gl') && dragged > 8) return; // turning the sculpture is not a tap
   e.stopPropagation(); e.preventDefault();
