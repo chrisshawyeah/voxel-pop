@@ -1100,6 +1100,78 @@ test('no lens: a finger on the sculpture turns it and aims nobody, so the crew h
   assert.ok(a.views.slice(1).every(v => v.length === 4), 'no view the game keeps has an aim');
 });
 
+test('every level on one page: the level name opens it, a tile per level with its number, name and best stars (6dec)', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<dialog class="levels" id="levels" aria-labelledby="levels-title">/, 'a modal page over the game');
+  for (const id of ['levels-list', 'levels-total', 'levels-close', 'restart', 'restart-words']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(mainSrc, /^\$\('again'\)\.addEventListener\('click', openLevels\);$/m, 'the level name opens the page instead of restarting the level');
+  // renderLevels() from js/main.js on a stand-in page, with 25 levels (more may come): level 3 is
+  // being played, level 8 was left half-played this visit and level 10 in an earlier one.
+  const LEVELS = Array.from({ length: 25 }, (_, n) => ({ name: `Sculpture ${n + 1}` }));
+  const best = LEVELS.map((_, n) => n % 4);
+  const page = state => {
+    const els = {};
+    new Function('$', 'LEVELS', 'bestStars', 'kept', 'store', 'current', 'state', `
+      const ATTEMPT_KEY = n => \`crumble-crew.attempt.\${n + 1}\`;
+      ${mainPart('STAR_SVG')}
+      ${mainPart('starRow')}
+      ${mainPart('halfPlayed')}
+      ${mainPart('renderLevels')}
+      renderLevels();
+    `)(id => (els[id] ??= { textContent: '', innerHTML: '' }), LEVELS, best, new Map([[7, {}]]),
+      { get: k => (k === 'crumble-crew.attempt.10' ? '{"sends":[]}' : null) }, 2, state);
+    const tiles = [...els['levels-list'].innerHTML.matchAll(/<li><button type="button" class="lv" data-n="(\d+)"([^>]*)>(.*?)<\/button><\/li>/g)];
+    return { els, tiles };
+  };
+  const { els, tiles } = page('play');
+  assert.equal(tiles.length, 25, 'a tile for every level');
+  assert.equal(els['levels-total'].textContent, `${best.reduce((a, b) => a + b, 0)} of 75 stars`);
+  assert.equal(els['restart-words'].textContent, 'Restart level 3');
+  tiles.forEach(([, n, attrs, inner], k) => {
+    assert.equal(Number(n), k);
+    assert.ok(inner.includes(`<b>${k + 1}</b><span class="nm">Sculpture ${k + 1}</span>`), `tile ${k + 1} shows its number and name`);
+    assert.equal((inner.match(/class="on"/g) || []).length, best[k], `tile ${k + 1} shows its best stars`);
+    assert.equal((inner.match(/<svg /g) || []).length, 3, 'three stars, earned or not');
+    assert.match(attrs, new RegExp(`aria-label="${k + 1} Sculpture ${k + 1}, `), 'its spoken name starts with the words it shows');
+    assert.equal(attrs.includes('aria-current'), k === 2, 'the level being played is marked');
+    const tag = inner.match(/<span class="tag (\w+)" aria-hidden="true">([^<]*)<\/span>/);
+    assert.deepEqual(tag && [tag[1], tag[2]], k === 2 ? ['now', 'Playing'] : k === 7 || k === 9 ? ['kept', 'Half-played'] : null, `tile ${k + 1}'s tag`);
+  });
+  const won = page('won').tiles[2];
+  assert.ok(won[2].includes('aria-current') && !won[3].includes('Playing'), 'a level just won is current but not being played');
+});
+
+test('a tile starts its level as the arrows do, the one being played goes on, and Restart starts it afresh (6dec)', () => {
+  const pick = (current, state) => {
+    const env = { starts: [], closed: 0 };
+    const fn = new Function('env', `
+      const levelsBox = { open: true, close() { this.open = false; env.closed++; } };
+      const current = ${current}, state = '${state}';
+      const start = (...a) => env.starts.push(a);
+      ${mainPart('closeLevels')}
+      ${mainPart('pickLevel')}
+      return pickLevel;
+    `)(env);
+    return n => { fn(n); return env; };
+  };
+  assert.deepEqual(pick(2, 'play')(5), { starts: [[5]], closed: 1 }, 'another level starts, and one left half-played comes back as it was (not fresh)');
+  assert.deepEqual(pick(2, 'play')(2), { starts: [], closed: 1 }, 'the level being played goes on as it was');
+  assert.deepEqual(pick(2, 'jam')(2), { starts: [], closed: 1 }, 'out of room too: the tap to undo is still there');
+  assert.deepEqual(pick(2, 'won')(2), { starts: [[2]], closed: 1 }, 'a level just won starts again');
+  assert.deepEqual(pick(19, 'done')(0), { starts: [[0]], closed: 1 }, 'from the ending, any level');
+  assert.match(mainSrc, /^\$\('restart'\)\.addEventListener\('click', \(\) => \{ closeLevels\(\); start\(current, true\); \}\);$/m, 'Restart: the level again from scratch');
+  assert.match(mainSrc, /e\.target\.closest\('\.top, #levels'\)\) return;/, 'out of room or at the ending, a tap on the page is not the tap that undoes or starts level 1');
+  assert.match(mainSrc, /if \(state === 'play' && stageReady && !levelsBox\.open\) tick\(dt\);/, 'the rules wait while the page is open');
+  // Every tile and button on the page is at least 44 px each way (the tiles are as wide as a
+  // quarter of a phone 390 px wide, less the gaps: 85 px).
+  const css = readFileSync(new URL('../css/game.css', import.meta.url), 'utf8');
+  const px = (sel, prop) => [...css.matchAll(new RegExp(`^\\s*${sel.replace(/\./g, '\\.')} \\{([^}]*)\\}`, 'gm'))].map(m => m[1].match(new RegExp(`(?:^|[ ;])${prop}: (\\d+)px`))?.[1]).filter(Boolean).map(Number);
+  for (const [sel, prop] of [['.levels .close', 'width'], ['.levels .close', 'height'], ['.levels .lv', 'min-height'], ['.levels .restart', 'min-height']]) {
+    const sizes = px(sel, prop);
+    assert.ok(sizes.length && sizes.every(v => v >= 44), `${sel} ${prop}: ${sizes.join(', ')} px`);
+  }
+});
+
 test('the forecast in words wraps to fit a phone, under a short condition', () => {
   // A send can strand several crew ("parks 19; strands white 1; strands white 12; ..."): the tip
   // wraps and is never wider than the window less 6 px a side, so the script that keeps it inside

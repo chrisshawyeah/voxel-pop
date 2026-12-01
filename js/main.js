@@ -3,8 +3,9 @@
 // room and a tap takes back the last send (again and again, to the start of the level); clear
 // the last level, or the last one still missing, and the ending stays until a tap starts level 1.
 // The undo button takes back a send at any time, the arrows move between levels (a level left
-// half-played is kept and comes back), the level's name restarts it and the speaker turns sound
-// on or off. A win with no undo is a clean clear, and the level's name gets a star.
+// half-played is kept and comes back), the level's name opens a page of every level (and Restart
+// there starts the level again) and the speaker turns sound on or off. A win with no undo is a
+// clean clear, and the level's name gets a star.
 import { Fx } from './fx.js';
 import { Sound, Buzz } from './audio.js';
 import { LEVELS, buildLevel, levelPrint, levelShape } from './levels.js';
@@ -227,6 +228,7 @@ function start(n, fresh = false) {
   lookAtBoard();
   if (back === 'changed') say('Level changed. Restarted.', 2500);
   else say('', 0);
+  if (levelsBox.open) renderLevels(); // a win's next level started behind the page
 }
 
 // One small star beside the level's name once it has been cleared clean (won with no undo).
@@ -235,7 +237,7 @@ function showStar() {
   const el = $('star');
   el.hidden = !best;
   if (el._n !== best) { el._n = best; el.innerHTML = starRow(best); }
-  $('again').setAttribute('aria-label', `Restart level ${current + 1}, ${LEVELS[current].name}${best ? `, best ${best} star${best > 1 ? 's' : ''}` : ''}`);
+  $('again').setAttribute('aria-label', `Level ${current + 1}, ${LEVELS[current].name}${best ? `, best ${best} star${best > 1 ? 's' : ''}` : ''}: choose a level`);
 }
 
 // Draws the attempt's board from scratch: at a level start, after an undo, after a restore.
@@ -952,7 +954,7 @@ window.addEventListener('click', e => {
     return;
   }
   if (state !== 'jam' && state !== 'done') return;
-  if (e.target instanceof Element && e.target.closest('.top')) return;
+  if (e.target instanceof Element && e.target.closest('.top, #levels')) return;
   if (state === 'jam' && e.target instanceof Element && e.target.closest('#queues .rear')) return;
   if (e.target === $('gl') && dragged > 8) return; // turning the sculpture is not a tap
   e.stopPropagation(); e.preventDefault();
@@ -980,7 +982,7 @@ function frame(now) {
   // (one handled before this frame, or after the page showed and said so first).
   if (wall - lastWall >= AWAY_MS) reopened(lastWall);
   lastWall = wall;
-  if (state === 'play' && stageReady) tick(dt);
+  if (state === 'play' && stageReady && !levelsBox.open) tick(dt); // the rules wait while every level shows
   showView(dt);
   stage.update(dt);
   fx.update(dt);
@@ -1247,10 +1249,55 @@ $('sound').addEventListener('click', () => {
   if (sound.on) { sound.unlock(); sound.send(); }
 });
 
+// ---------- every level on one page ----------
+// The level's name opens it: a tile for every level in LEVELS with its number, name and best stars,
+// "Playing" on the level being played and "Half-played" on any other left half-played. A tile
+// starts its level, and one left half-played comes back as it was (start()); the tile of the level
+// being played only closes the page. Restart starts that level again from scratch and forgets what
+// was kept, as the level's name did before 6dec. The rules wait while the page is open (frame()).
+const levelsBox = $('levels');
+const halfPlayed = n => kept.has(n) || !!store.get(ATTEMPT_KEY(n));
+function renderLevels() {
+  const playing = state === 'play' || state === 'jam';
+  $('levels-total').textContent = `${bestStars.reduce((a, b) => a + b, 0)} of ${LEVELS.length * 3} stars`;
+  $('restart-words').textContent = `Restart level ${current + 1}`;
+  $('levels-list').innerHTML = LEVELS.map((def, n) => {
+    const stars = bestStars[n];
+    const tag = n === current ? (playing ? 'Playing' : '') : halfPlayed(n) ? 'Half-played' : '';
+    // Its name starts with the words it shows, the number and the name (18nov).
+    const label = `${n + 1} ${def.name}, ${stars ? `best ${stars} star${stars > 1 ? 's' : ''}` : 'no stars yet'}${tag ? `, ${tag.toLowerCase()}` : ''}`;
+    return `<li><button type="button" class="lv" data-n="${n}"${n === current ? ' aria-current="true"' : ''} aria-label="${label}">` +
+      `${tag ? `<span class="tag ${n === current ? 'now' : 'kept'}" aria-hidden="true">${tag}</span>` : ''}` +
+      `<b>${n + 1}</b><span class="nm">${def.name}</span><span class="stars">${starRow(stars)}</span></button></li>`;
+  }).join('');
+}
+function openLevels() {
+  if (state === 'gone' || levelsBox.open) return;
+  closePreview(); inspect(-1);
+  renderLevels();
+  levelsBox.showModal();
+  const here = levelsBox.querySelector('.lv[aria-current]');
+  here?.focus({ preventScroll: true });
+  here?.scrollIntoView({ block: 'nearest' });
+}
+const closeLevels = () => { if (levelsBox.open) levelsBox.close(); };
+// A tile: the level being played goes on as it is; any other starts, as the arrows start it.
+function pickLevel(n) {
+  closeLevels();
+  if (n === current && (state === 'play' || state === 'jam')) return;
+  start(n);
+}
+$('levels-list').addEventListener('click', e => {
+  const tile = e.target instanceof Element && e.target.closest('.lv');
+  if (tile) pickLevel(Number(tile.dataset.n));
+});
+$('levels-close').addEventListener('click', closeLevels);
+$('restart').addEventListener('click', () => { closeLevels(); start(current, true); });
+
 $('undo').addEventListener('click', undo);
 $('prev').addEventListener('click', () => start(current - 1));
 $('next').addEventListener('click', () => start(current + 1));
-$('again').addEventListener('click', () => start(current, true));
+$('again').addEventListener('click', openLevels);
 window.addEventListener('resize', () => { stage.resize(); fx.resize(); closePreview(); });
 new ResizeObserver(() => stage.resize()).observe($('stage'));
 
