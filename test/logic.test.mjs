@@ -1100,26 +1100,59 @@ test('no lens: a finger on the sculpture turns it and aims nobody, so the crew h
   assert.ok(a.views.slice(1).every(v => v.length === 4), 'no view the game keeps has an aim');
 });
 
+test('a level coming back from a save with a finger\'s aim (27nov to 1dec) takes no shot at that aim, and plays back the same', async () => {
+  // lookAtBoard() and viewBeforeTick() from js/main.js, as start() runs them on an attempt saved
+  // with the finger still aiming, left on an odd tick: the sculpture takes up its turn ('ramp'),
+  // which has nothing to do on an odd tick, and the first tick must already have no aim.
+  const R = await import('../js/logic.js');
+  const L = buildLevel(8);
+  const old = new Attempt(cloneBoard(L.board));
+  old.send(readyLine(old.board));
+  for (let t = 0; t < 30; t++) tickGame(old.board);
+  assert.ok(old.view(old.board.yaw, old.board.pitch, 0, [0, -40 * AIM_UNIT]));
+  for (let t = 0; t < 31; t++) tickGame(old.board);
+  const a = Attempt.restore(L.board, JSON.parse(JSON.stringify(old.save())));
+  assert.ok(a && a.board.aimAt && a.board.tick % 2 === 1, 'the save comes back aimed, on an odd tick');
+  const look = { yaw: 0, pitch: 0, hand: 'auto' };
+  const { lookAtBoard, viewBeforeTick } = new Function('R', 'att', 'look', `
+    const YAW_FOLLOW = 8, st = att.board;
+    ${mainPart('lookAtBoard')}
+    ${mainPart('viewBeforeTick')}
+    return { lookAtBoard, viewBeforeTick };
+  `)(R, a, look);
+  lookAtBoard(); viewBeforeTick();
+  assert.equal(look.hand, 'ramp');
+  assert.equal(a.board.aimAt, null, 'no aim on the first tick');
+  for (let t = 0; t < 60; t++) { viewBeforeTick(); tickGame(a.board); }
+  const back = Attempt.restore(L.board, JSON.parse(JSON.stringify(a.save())));
+  assert.ok(back, 'its save plays back');
+  assert.deepEqual(checkOf(back.board), checkOf(a.board), 'to the same board');
+  assert.equal(back.board.aimAt, null);
+});
+
 test('every level on one page: the level name opens it, a tile per level with its number, name and best stars (6dec)', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /<dialog class="levels" id="levels" aria-labelledby="levels-title">/, 'a modal page over the game');
   for (const id of ['levels-list', 'levels-total', 'levels-close', 'restart', 'restart-words']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(mainSrc, /^\$\('again'\)\.addEventListener\('click', openLevels\);$/m, 'the level name opens the page instead of restarting the level');
   // renderLevels() from js/main.js on a stand-in page, with 25 levels (more may come): level 3 is
-  // being played, level 8 was left half-played this visit and level 10 in an earlier one.
+  // being played, level 8 was left half-played this visit and level 10 in an earlier one (undone
+  // back to its start, which comes back as it was too). Levels 12, 14, 16 and 18 keep saves that no
+  // longer fit (the old one-level save, older rules, no print, not a save at all): they start again
+  // ("Level changed. Restarted."), so they are not half-played.
   const LEVELS = Array.from({ length: 25 }, (_, n) => ({ name: `Sculpture ${n + 1}` }));
   const best = LEVELS.map((_, n) => n % 4);
   const page = state => {
     const els = {};
     new Function('$', 'LEVELS', 'bestStars', 'kept', 'store', 'current', 'state', `
-      const ATTEMPT_KEY = n => \`crumble-crew.attempt.\${n + 1}\`, renderMoreGames = () => {};
+      const ATTEMPT_KEY = n => \`crumble-crew.attempt.\${n + 1}\`, printOf = n => \`print \${n}\`, renderMoreGames = () => {};
       ${mainPart('STAR_SVG')}
       ${mainPart('starRow')}
       ${mainPart('halfPlayed')}
       ${mainPart('renderLevels')}
       renderLevels();
     `)(id => (els[id] ??= { textContent: '', innerHTML: '' }), LEVELS, best, new Map([[7, {}]]),
-      { get: k => (k === 'crumble-crew.attempt.10' ? '{"sends":[]}' : null) }, 2, state);
+      { get: k => ({ 10: '{"fp":"print 9","sends":[],"undos":1}', 12: '{"fp":"old"}', 14: '{"fp":"print 0","sends":[[0,5]]}', 16: '{"sends":[]}', 18: 'not a save' })[k.split('.').pop()] ?? null }, 2, state);
     const tiles = [...els['levels-list'].innerHTML.matchAll(/<li><button type="button" class="lv" data-n="(\d+)"([^>]*)>(.*?)<\/button><\/li>/g)];
     return { els, tiles };
   };
@@ -1164,12 +1197,130 @@ test('a tile starts its level as the arrows do, the one being played goes on, an
   assert.match(mainSrc, /if \(state === 'play' && stageReady && !levelsBox\.open\) tick\(dt\);/, 'the rules wait while the page is open');
   // Every tile and button on the page is at least 44 px each way (the tiles are as wide as a
   // quarter of a phone 390 px wide, less the gaps: 85 px).
+  // Every rule that names the selector counts, alone or in a list, inside @media too, and a size
+  // that is not in px (0, auto, rem) counts as too small (NaN).
+  const px = (css, sel, prop) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/^\s*([^{}]+?)\s*\{([^{}]*)\}/gm)]
+    .filter(m => m[1].split(',').some(s => s.trim() === sel))
+    .flatMap(m => [...m[2].matchAll(new RegExp(`(?:^|[\\s;])${prop}\\s*:\\s*([^;]+)`, 'g'))].map(d => d[1].trim()))
+    .map(v => (/^\d+(\.\d+)?px$/.test(v) ? parseFloat(v) : NaN));
+  for (const shrink of ['.levels .lv { min-height: 0; }', '.levels .game, .levels .lv { min-height: 32px; }', '.levels .lv { min-height: 2rem; }']) {
+    assert.ok(!px(`.levels .lv { min-height: 98px; }\n@media (max-height: 700px) {\n  ${shrink}\n}\n`, '.levels .lv', 'min-height').every(v => v >= 44), `the check sees ${shrink}`);
+  }
   const css = readFileSync(new URL('../css/game.css', import.meta.url), 'utf8');
-  const px = (sel, prop) => [...css.matchAll(new RegExp(`^\\s*${sel.replace(/\./g, '\\.')} \\{([^}]*)\\}`, 'gm'))].map(m => m[1].match(new RegExp(`(?:^|[ ;])${prop}: (\\d+)px`))?.[1]).filter(Boolean).map(Number);
   for (const [sel, prop] of [['.levels .close', 'width'], ['.levels .close', 'height'], ['.levels .lv', 'min-height'], ['.levels .game', 'min-height'], ['.levels .restart', 'min-height']]) {
-    const sizes = px(sel, prop);
+    const sizes = px(css, sel, prop);
     assert.ok(sizes.length && sizes.every(v => v >= 44), `${sel} ${prop}: ${sizes.join(', ')} px`);
   }
+});
+
+test('a win with every level showing: the next level waits for the page to close, and a tile or Restart there starts its own (6dec)', () => {
+  // win() from js/main.js on a stand-in page: level 3 is won and its NEXT_AFTER runs out with the
+  // page shut or open; then the page is closed, a tile picked or Restart tapped. The page's close
+  // event comes after the click that closed it (fire()), as a browser sends it.
+  const play = act => {
+    const env = { starts: [], timers: [], heard: [], fired: [] };
+    const page = new Function('env', `
+      let state = 'play', gen = 1, current = 2, clearedMask = 0, cleanMask = 0;
+      const noop = () => {}, att = { undos: 1 }, wonOn = [], bestStars = [0, 0, 0, 0, 0, 0], LEVELS = bestStars.map(() => ({ name: 'L' }));
+      const LAST = 5, ALL = 63, NEXT_AFTER = 2400, PRINTS_KEY = 'p', CLEARED_KEY = 'c', CLEAN_KEY = 'k', STARS_KEY = 's', SAVE_KEY = 'v';
+      const $ = () => ({}), store = { set: noop }, stage = { finale: noop }, fx = { party: noop }, buzz = { tick: noop }, sound = { win: noop };
+      const closePreview = noop, inspect = noop, teach = noop, forgetAttempt = noop, shapeOf = noop, showStar = noop, sayWon = noop, ending = noop;
+      const starsFor = () => 2, bit = n => 2 ** n, setTimeout = fn => env.timers.push(fn);
+      const levelsBox = {
+        open: false, showModal() { this.open = true; },
+        close() { this.open = false; env.fired.push(...env.heard.splice(0)); },
+        addEventListener(type, fn, o) { if (type === 'close' && o.once) env.heard.push(fn); },
+      };
+      const start = (n, fresh = false) => { gen++; current = n; state = 'play'; env.starts.push(fresh ? [n, 'fresh'] : [n]); };
+      ${mainPart('win')}
+      ${mainPart('closeLevels')}
+      ${mainPart('pickLevel')}
+      return {
+        win, open: () => levelsBox.showModal(), close: closeLevels, pick: pickLevel, restart: () => { closeLevels(); start(current, true); },
+        later: () => env.timers.splice(0).forEach(fn => fn()), fire: () => env.fired.splice(0).forEach(fn => fn()),
+      };
+    `)(env);
+    page.win();
+    act(page);
+    return env.starts;
+  };
+  assert.deepEqual(play(p => p.later()), [[3]], 'the page shut: the next level by itself');
+  assert.deepEqual(play(p => { p.open(); p.later(); }), [], 'the page open: the next level waits');
+  assert.deepEqual(play(p => { p.open(); p.later(); p.close(); p.fire(); }), [[3]], 'and starts when the page closes');
+  assert.deepEqual(play(p => { p.open(); p.later(); p.restart(); p.fire(); }), [[2, 'fresh']], 'Restart: the level just won, from scratch');
+  assert.deepEqual(play(p => { p.open(); p.later(); p.pick(5); p.fire(); }), [[5]], 'a tile: its level');
+  assert.deepEqual(play(p => { p.open(); p.pick(5); p.later(); }), [[5]], 'a tile before the time ran out: its level');
+  assert.doesNotMatch(mainPart('start'), /renderLevels/, 'a level start never redraws the tiles under the player, so the focus stays on its tile');
+});
+
+test('a lesson covered by every level does not count as seen: it stops counting while the page is open (6dec)', () => {
+  // teach() and openLevels() from js/main.js on a stand-in page: on level 1 the tick lesson shows
+  // for 1 s, every level shows over it for 5 s, then the page closes and the ticks run again.
+  const env = { now: 1000, learned: 0 };
+  const page = new Function('env', `
+    const performance = { now: () => env.now }, document = { visibilityState: 'visible' };
+    const state = 'play', current = 0, TEACH_UNTIL = 2, SENT = 1, PARK = 2, TICK_SEEN = 4, HOLD = 8, LESSON_MS = 2500;
+    const HINT_SEND = 'send', HINT_TICK = 'tick', HINT_PARK = 'park', HINT_HOLD = 'hold';
+    const att = { sends: [[0, 0]] }, padState = [], els = { hint: {}, banner: { hidden: true } }, $ = id => els[id];
+    let taught = SENT, tickShown = -1, lesson = null, hintOn = 0;
+    const learn = what => { taught |= what; env.learned |= what; };
+    const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
+    const closePreview = () => {}, inspect = () => {}, renderLevels = () => {};
+    ${mainPart('countHint')}
+    ${mainPart('teach')}
+    ${mainPart('openLevels')}
+    return { teach, openLevels, close: () => { levelsBox.open = false; }, get shown() { return tickShown; } };
+  `)(env);
+  page.teach(); env.now = 2000; page.teach();
+  page.openLevels(); env.now = 7000;
+  page.close(); page.teach();
+  assert.equal(page.shown, 1000, 'on screen 1 s, not the 5 s under the page');
+  assert.equal(env.learned, 0, 'so not learned');
+  env.now = 8600; page.teach();
+  assert.equal(env.learned, 4, 'learned once it has been on screen 2.5 s');
+});
+
+test('a new version does not load while every level shows: the page is in use (6dec)', () => {
+  const free = (open, state) => new Function('newBuild', 'state', 'att', 'levelsBox', 'reopenedAt', 'touchedAt', `
+    ${mainPart('untouched')}
+    ${mainPart('free')}
+    return free();
+  `)('v2', state, { sends: [], undos: 0 }, { open }, 0, 0);
+  for (const state of ['play', 'done']) {
+    assert.ok(free(false, state), `${state}, with nothing to lose: it loads`);
+    assert.ok(!free(true, state), `${state}, with every level showing: it waits`);
+  }
+});
+
+test('under every level nothing moves or is drawn, and no confetti piles up behind it (6dec)', () => {
+  // frame() and ending() from js/main.js on a stand-in page.
+  const env = { done: [], open: true, parties: 0 };
+  const frame = new Function('env', `
+    let last = 0, lastWall = Date.now(), state = 'play';
+    const AWAY_MS = 1e9, stageReady = true, reopened = () => {}, requestAnimationFrame = () => {};
+    const levelsBox = { get open() { return env.open; } };
+    const tick = () => env.done.push('tick'), showView = () => env.done.push('view');
+    const stage = { update: () => env.done.push('stage') }, fx = { update: () => env.done.push('fx') };
+    ${mainPart('frame')}
+    return frame;
+  `)(env);
+  frame(16);
+  assert.deepEqual(env.done, [], 'the page open: no tick, no view, no drawing');
+  env.open = false; frame(32);
+  assert.deepEqual(env.done, ['tick', 'view', 'stage', 'fx'], 'the page shut: the game goes on');
+  const ending = new Function('env', `
+    let state = 'play', clearedMask = 0, allCleared = 0, cleanMask = 0, partyTimer = 0;
+    const gen = 1, ALL = 3, DONE_KEY = 'd', CLEARED_KEY = 'c', SAVE_KEY = 's', LEVELS = [{}, {}];
+    const noop = () => {}, store = { set: noop }, sound = { allClear: noop }, say = noop, $ = () => ({}), bit = n => 2 ** n;
+    const fx = { party: () => env.parties++ }, stage = { finale: noop };
+    const setTimeout = fn => { env.later = fn; return 1; };
+    const levelsBox = { get open() { return env.open; } };
+    ${mainPart('ending')}
+    return ending;
+  `)(env);
+  ending();
+  env.later(); env.open = true; env.later(); env.later(); env.open = false; env.later();
+  assert.equal(env.parties, 2, 'the ending\'s confetti now and then, none while the page is open');
 });
 
 test('more games: under the levels, one link per listed game, opened in place and named by the words it shows (6dec)', () => {

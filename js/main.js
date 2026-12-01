@@ -228,7 +228,6 @@ function start(n, fresh = false) {
   lookAtBoard();
   if (back === 'changed') say('Level changed. Restarted.', 2500);
   else say('', 0);
-  if (levelsBox.open) renderLevels(); // a win's next level started behind the page
 }
 
 // One small star beside the level's name once it has been cleared clean (won with no undo).
@@ -654,7 +653,8 @@ function frontEvents(slot, ci) {
 // wakes (seen by the rules: it fires a shot) and it has been on screen at least LESSON_MS. And from
 // level 4, "Hold a front crew to preview. Tap to send." until the player has held a front once
 // (inspect): then the marks under the fronts go too. Only time on screen counts toward LESSON_MS:
-// not while the line is hidden (out of room, a win, the page in the background, a message over it).
+// not while the line is hidden (out of room, a win, the page in the background, a message over it)
+// or covered by every level shown over the game (openLevels).
 // A lesson that has been on screen LESSON_MS counts as seen even when an undo or a restart cuts it
 // short. The browser remembers each (TAUGHT_KEY).
 const SENT = 1, PARK = 2, TICK_SEEN = 4, HOLD = 8;
@@ -708,7 +708,7 @@ function teach() {
   const h = $('hint');
   if (h._text !== text) { h._text = text; h.innerHTML = text; }
   h.hidden = !text || !$('banner').hidden; // a message ("Level changed. Restarted.") goes first
-  hintOn = !h.hidden && document.visibilityState === 'visible' ? now : 0;
+  hintOn = !h.hidden && !levelsBox.open && document.visibilityState === 'visible' ? now : 0;
 }
 
 // ---------- the one thing the player does: send the front of a line up to a pad ----------
@@ -890,8 +890,15 @@ function win() {
   store.set(SAVE_KEY, current + 1); // a page stopped during the confetti comes back on the next level
   sound.win();
   sayWon(`${LEVELS[current].name} popped!${clean ? ' Clean clear' : ''}`, stars, newBest);
+  // With every level showing, the next level waits for the page to close, so the tiles and Restart
+  // stay on the level just won; a tile or Restart picked there starts its own level instead (gen).
   const g = gen;
-  setTimeout(() => { if (g === gen) start(current + 1); }, NEXT_AFTER);
+  const next = () => {
+    if (g !== gen) return;
+    if (levelsBox.open) levelsBox.addEventListener('close', next, { once: true });
+    else start(current + 1);
+  };
+  setTimeout(next, NEXT_AFTER);
 }
 
 // The ending stays, with confetti now and then, until a tap starts level 1. It says "All 20
@@ -918,7 +925,7 @@ function ending() {
   const g = gen;
   const more = () => {
     if (g !== gen || state !== 'done') return;
-    fx.party(); stage.finale();
+    if (!levelsBox.open) { fx.party(); stage.finale(); } // none piles up under the page (frame())
     partyTimer = setTimeout(more, 2600);
   };
   partyTimer = setTimeout(more, 2600);
@@ -983,9 +990,11 @@ function frame(now) {
   if (wall - lastWall >= AWAY_MS) reopened(lastWall);
   lastWall = wall;
   if (state === 'play' && stageReady && !levelsBox.open) tick(dt); // the rules wait while every level shows
-  showView(dt);
-  stage.update(dt);
-  fx.update(dt);
+  if (!levelsBox.open) { // and the page covers the whole game, so nothing under it moves or is drawn
+    showView(dt);
+    stage.update(dt);
+    fx.update(dt);
+  }
   requestAnimationFrame(frame);
 }
 
@@ -1076,9 +1085,10 @@ function failed() {
 // live page again (a phone just back is often offline, and a reload that fails leaves the game on an
 // error page) and goes only if it still answers with the new version and nothing is lost by it yet.
 // When the live page has moved on to another version, that one is checked for instead (its files
-// fetched first).
+// fetched first). Never while every level shows: the page is in use, and a tile or Restart there is
+// a level boundary that loads it (start()).
 const untouched = () => (state === 'play' || state === 'jam') && reopenedAt > touchedAt;
-const free = () => newBuild && (state === 'done' || (state === 'play' && !att.sends.length && !att.undos) || untouched());
+const free = () => newBuild && !levelsBox.open && (state === 'done' || (state === 'play' && !att.sends.length && !att.undos) || untouched());
 async function loadNewBuildWhenFree() {
   if (!free()) return;
   const live = await liveBuild().catch(failed); // undefined when it did not answer
@@ -1159,8 +1169,11 @@ function keepView() {
 }
 
 // A level's start, or a level coming back: the screen shows the board's view as it is. A board
-// left standing still (a page closed mid-drag) takes up its turn again.
+// left standing still (a page closed mid-drag) takes up its turn again. An aim left by a finger in
+// an attempt saved 27nov to 1dec goes before the next tick, whichever way the view goes on, and the
+// attempt keeps that (att.view), so it plays back the same.
 function lookAtBoard() {
+  if (st.aimAt) att.view(st.yaw, st.pitch, st.spin);
   look.yaw = R.yawRad(st.yaw); look.pitch = R.pitchRad(st.pitch);
   if (look.hand !== 'drag') look.hand = st.spin < R.TURN ? 'ramp' : 'auto';
 }
@@ -1256,7 +1269,12 @@ $('sound').addEventListener('click', () => {
 // being played only closes the page. Restart starts that level again from scratch and forgets what
 // was kept, as the level's name did before 6dec. The rules wait while the page is open (frame()).
 const levelsBox = $('levels');
-const halfPlayed = n => kept.has(n) || !!store.get(ATTEMPT_KEY(n));
+// A save from before the level or the rules changed (or the old one-level save) does not come back:
+// its level starts again (savedAttempt()), so it is not half-played.
+function halfPlayed(n) {
+  if (kept.has(n)) return true;
+  try { return JSON.parse(store.get(ATTEMPT_KEY(n))).fp === printOf(n); } catch { return false; }
+}
 // Chris's other games, a card each under the tiles ("More games"): one line a game. They live on the
 // same site, so a plain link opens one in place, the iPhone app's web view too (the level being
 // played is saved as the page goes, pagehide).
@@ -1288,6 +1306,7 @@ function openLevels() {
   closePreview(); inspect(-1);
   renderLevels();
   levelsBox.showModal();
+  teach(); // a lesson under the page stops counting until the ticks come back
   const here = levelsBox.querySelector('.lv[aria-current]');
   here?.focus({ preventScroll: true });
   here?.scrollIntoView({ block: 'nearest' });
