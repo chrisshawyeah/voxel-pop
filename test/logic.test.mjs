@@ -1106,12 +1106,12 @@ test('the forecast follower wins less without undo than with it, and its undos a
 
 test('the finishes-or-parks forecast says what really happens when that crew member is sent', () => {
   let checked = 0, parks = 0, strands = 0;
-  // The small levels played long, the submarine (4,000 cubes, several shots a tick) for a while.
-  for (const n of [3, 5, 6, 7, 11]) {
+  // The smaller levels played long, the bigger ones (several shots a tick) for a while.
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 11]) {
     const L = buildLevel(n);
     const st = cloneBoard(L.board);
     const rand = rng(n);
-    for (let t = 0; t < (n < 8 ? 4000 : 700) && !isWon(st) && !isJammed(st); t++) {
+    for (let t = 0; t < (n < 8 ? 4000 : 1500) && !isWon(st) && !isJammed(st); t++) {
       if (t % 7 === 0) {
         st.columns.forEach((c, ci) => {
           if (!c.length) return;
