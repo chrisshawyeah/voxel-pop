@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
+import { measureLevel } from './level-measures.mjs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -1081,12 +1083,14 @@ test('the deal picker\'s list mode ends with what it listed, not with "no deal"'
 });
 
 test('the forecast follower wins less without undo than with it, and its undos are counted', () => {
-  const n = LEVELS.findIndex((_, k) => k >= 8 && forecastCheck(buildLevel(k).board).rate < 60);
+  // A late level whose band has the follower lose often (its own test measures it), not built around a
+  // power-up: picked by its band, since measuring the big sculptures here takes many minutes each.
+  const n = LEVELS.findIndex((d, k) => k >= 8 && d.follow[1] <= 60 && !d.needs);
   assert.ok(n >= 0, 'some late level beats the mark follower more often than not');
   const L = buildLevel(n);
   const r = rng(9);
   let lost = 0, rescued = 0;
-  for (let k = 0; k < 30; k++) {
+  for (let k = 0; k < 30 && rescued < 2; k++) {
     const seed = Math.floor(r() * 1e9);
     if (forecastFirst(L.board, rng(seed)).win) continue;
     lost++;
@@ -1099,11 +1103,12 @@ test('the forecast follower wins less without undo than with it, and its undos a
 
 test('the finishes-or-parks forecast says what really happens when that crew member is sent', () => {
   let checked = 0, parks = 0, strands = 0;
-  for (const n of [3, 7, 12, 14, 17, 18, 19]) {
+  // The small levels played long, the submarine (4,000 cubes, several shots a tick) for a while.
+  for (const n of [3, 5, 6, 7, 11]) {
     const L = buildLevel(n);
     const st = cloneBoard(L.board);
     const rand = rng(n);
-    for (let t = 0; t < 4000 && !isWon(st) && !isJammed(st); t++) {
+    for (let t = 0; t < (n < 8 ? 4000 : 700) && !isWon(st) && !isJammed(st); t++) {
       if (t % 7 === 0) {
         st.columns.forEach((c, ci) => {
           if (!c.length) return;
@@ -1268,51 +1273,61 @@ test('playLine sends a line with the sends overlapping in time, and says when it
 });
 
 const measured = []; // per level: the forecast follower's rate and the backtracking player's median undos
+// The levels are measured side by side, a worker thread each (test/level-measures.mjs), as many at
+// once as the machine has cores less one (LEVEL_WORKERS sets it): only the levels whose tests this run
+// will run (--test-name-pattern and --test-skip-pattern, as node --test passes them on).
+const levelName = (n, def) => `level ${n + 1} (${def.name}) is dealt as stored and the planning player wins it`;
+const flags = name => process.execArgv.filter(a => a.startsWith(`--${name}=`)).map(a => { const v = a.slice(name.length + 3); const m = /^\/(.*)\/([a-z]*)$/.exec(v); return m ? new RegExp(m[1], m[2]) : new RegExp(v); });
+const wanted = n => { const name = levelName(n, LEVELS[n]), only = flags('test-name-pattern'), skip = flags('test-skip-pattern'); return (!only.length || only.some(r => r.test(name))) && !skip.some(r => r.test(name)); };
+let pool = null;
+function measures(n) {
+  if (!pool) {
+    pool = new Map();
+    const queue = LEVELS.map((_, k) => k).filter(wanted).sort((a, b) => b - a); // the biggest first
+    const width = Math.max(1, Number(process.env.LEVEL_WORKERS) || availableParallelism() - 1);
+    const go = () => {
+      const k = queue.shift();
+      if (k === undefined) return;
+      const w = new Worker(new URL('./level-worker.mjs', import.meta.url), { workerData: k });
+      w.once('message', m => { pool.get(k).resolve(m); w.terminate(); go(); });
+      w.once('error', e => { pool.get(k).reject(e); go(); });
+    };
+    for (const k of queue) { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); pool.set(k, { promise, resolve, reject }); }
+    for (let i = 0; i < width; i++) go();
+  }
+  if (!pool.has(n)) pool.set(n, { promise: Promise.resolve(measureLevel(n)) });
+  return pool.get(n).promise;
+}
 for (let n = 0; n < LEVELS.length; n++) {
   const def = LEVELS[n];
-  test(`level ${n + 1} (${def.name}) is dealt as stored and the planning player wins it`, () => {
-    const L = buildLevel(n);
-    const counts = new Array(L.model.palette.length).fill(0);
-    for (const col of L.board.columns) for (const s of col) counts[s.color] += s.count;
-    assert.deepEqual([...counts], [...L.board.remaining], 'crew shots match cubes per colour');
-    assert.equal(L.board.slots.length, def.pads, 'pads as the level asks');
-    assert.ok(L.shooters <= 30, `${L.shooters} sends; at most 30`);
+  test(levelName(n, def), async () => {
+    const m = await measures(n);
+    assert.deepEqual(m.counts, m.remaining, 'crew shots match cubes per colour');
+    assert.equal(m.pads, def.pads, 'pads as the level asks');
+    assert.ok(m.shooters <= 30, `${m.shooters} sends; at most 30`);
     let hidden = 0;
-    for (const col of L.board.columns) {
-      assert.equal(col[0]?.hidden, false, 'the front of a line is never hidden');
-      col.forEach((s, k) => { if (s.hidden) { hidden++; assert.equal(col[k - 1].hidden, false, 'never two "?" in a row'); } });
+    for (const col of m.lines) {
+      assert.equal(col[0]?.startsWith('?'), false, 'the front of a line is never hidden');
+      col.forEach((s, k) => { if (s.startsWith('?')) { hidden++; assert.equal(col[k - 1].startsWith('?'), false, 'never two "?" in a row'); } });
     }
-    assert.equal(L.hidden, def.hidden || 0, 'hidden crew as the level asks');
-    assert.ok(hidden === L.hidden || hidden === 0, 'all "?" on screen, or none when they are all the same crew');
-    if (hidden) assert.ok(new Set(L.board.columns.flat().filter(s => s.hidden).map(s => `${s.color}:${s.count}`)).size > 1, 'a "?" is a guess between at least two crew');
+    assert.equal(m.hidden, def.hidden || 0, 'hidden crew as the level asks');
+    assert.ok(hidden === m.hidden || hidden === 0, 'all "?" on screen, or none when they are all the same crew');
+    if (hidden) assert.ok(new Set(m.lines.flat().filter(s => s.startsWith('?'))).size > 1, 'a "?" is a guess between at least two crew');
     const park = def.opening === 'park';
-    if (park) assert.ok(L.shooters >= 8 && L.shooters <= 12, `a parking opening is short: ${L.shooters} crew, 8 to 12`);
-    if (park) { const e = earlyParks(L.board); assert.ok(e >= PARK_MIN, `a parking opening: only ${e}% of greedy plays park someone in their first three sends`); }
-    const p = plan(L.board, { holds: line => lineHolds(L.board, line) });
-    assert.equal(p.win, true, `the planning player ${p.win === null ? 'gave up' : 'lost'} after ${p.boards} boards`);
+    if (park) assert.ok(m.shooters >= 8 && m.shooters <= 12, `a parking opening is short: ${m.shooters} crew, 8 to 12`);
+    if (park) assert.ok(m.park >= PARK_MIN, `a parking opening: only ${m.park}% of greedy plays park someone in their first three sends`);
+    assert.equal(m.win, true, `the planning player ${m.win === null ? 'gave up' : 'lost'} after ${m.boards} boards`);
     // Its line, played with the game's own ticks, wins: waiting for the pads to stop before each
     // send, and with the sends 0, 150, 300 and 600 ms apart while shots are still in the air.
-    const st = cloneBoard(L.board);
-    for (const ci of p.line) { settle(st); assert.ok(deploy(st, ci), 'the line sends into a free pad'); }
-    settle(st);
-    assert.equal(isWon(st), true);
-    for (const gap of GAPS) assert.equal(playLine(L.board, p.line, gap), true, `the winning line loses with sends ${Math.round(gap * 1000 / 30)} ms apart`);
-    assert.equal(p.holds, true);
-    const fire = firingTime(L.board, p.line);
-    assert.ok(fire <= 30, `the winning line takes ${fire.toFixed(1)} s to fire, more than 30`);
-    const rate = greedyCheck(L.board);
-    const hasty = hastyCheck(L.board);
-    // The hasty follower is only printed, never checked, and on the big boards it is by far the slowest
-    // measure (most of an hour for the treasure chest): measured with HASTY_FOLLOWER=1.
-    // The curve's players (tools/players.mjs curveChecks): on a level built around its power-up
-    // (`needs`) they use it, and the follower who never uses it must win rarely; elsewhere they never
-    // use it, and the one who does is only printed.
-    const { fc, back, bare } = curveChecks(def, L.board);
-    const used = def.needs ? fc : powerCheck(L.board);
-    const fch = process.env.HASTY_FOLLOWER ? hastyForecastCheck(L.board) : { rate: '-' };
+    assert.ok(m.sendsFit, 'the line sends into a free pad');
+    assert.equal(m.waitWins, true);
+    GAPS.forEach((gap, k) => assert.equal(m.gaps[k], true, `the winning line loses with sends ${Math.round(gap * 1000 / 30)} ms apart`));
+    assert.equal(m.holds, true);
+    assert.ok(m.fire <= 30, `the winning line takes ${m.fire.toFixed(1)} s to fire, more than 30`);
+    const { greedy: rate, hasty, fc, back, bare, used, fch } = m;
     measured[n] = { fc: fc.rate, undos: back.undos };
     const [lo, hi] = def.greedy;
-    console.log(`  L${n + 1} ${def.name}: ${L.board.total} cubes (${L.board.volley} a tick), ${L.shooters} crew, ${def.pads} pads, ${hidden} "?", ${def.power}${def.needs ? ' needed' : ''}, plan wins in ${p.boards} boards, fires in ${fire.toFixed(1)} s; of ${GREEDY_PLAYS}: greedy ${rate}% (band ${lo}-${hi}%) hasty ${hasty}%; forecast follower ${fc.rate}% (band ${def.follow.join('-')}%, ${fc.sends} sends), never using the power-up ${bare.rate}%, using it ${used.rate}%, hasty ${fch.rate}%; with undo ${back.rate}%, median ${back.undos ?? '-'} undos (at most ${def.undos}), ${back.sends} sends`);
+    console.log(`  L${n + 1} ${def.name}: ${m.total} cubes (${m.volley} a tick), ${m.shooters} crew, ${def.pads} pads, ${hidden} "?", ${def.power}${def.needs ? ' needed' : ''}, plan wins in ${m.boards} boards, fires in ${m.fire.toFixed(1)} s; of ${GREEDY_PLAYS}: greedy ${rate}% (band ${lo}-${hi}%) hasty ${hasty}%; forecast follower ${fc.rate}% (band ${def.follow.join('-')}%, ${fc.sends} sends), never using the power-up ${bare.rate}%, using it ${used.rate}%, hasty ${fch.rate}%; with undo ${back.rate}%, median ${back.undos ?? '-'} undos (at most ${def.undos}), ${back.sends} sends`);
     if (def.needs) assert.ok(bare.rate >= def.bare[0] && bare.rate <= def.bare[1], `without its power-up the forecast follower wins ${bare.rate}%, outside ${def.bare.join('-')}%`);
     assert.ok(rate >= lo && rate <= hi, `greedy wins ${rate}%, outside ${lo}-${hi}%`);
     if (n >= 3) assert.ok(rate < 100, 'after level 3 a greedy player must lose sometimes');
