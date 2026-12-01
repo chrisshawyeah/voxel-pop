@@ -280,6 +280,10 @@ After changing a dealt level's settings (levels 1 to 3), pick a deal for them, t
     node tools/pick-deals.mjs --write       # every level, written into js/levels.js
     npm test
 
+The level tests measure the levels side by side, a worker thread each, as many at once as the
+machine has cores less one (`LEVEL_WORKERS=4 npm test` sets it; `test/level-measures.mjs`): the big
+sculptures take many minutes each, the atom most of an hour on a busy machine.
+
 The picker keeps a deal that passes everything above, the curve included, against the levels
 next to it as they are stored; when none does, the one that misses least, and it says what it
 misses. A level's neighbours can change what fits it, so after picking a level pick the ones

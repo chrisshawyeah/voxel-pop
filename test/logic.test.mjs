@@ -419,9 +419,12 @@ test('every shot takes a cube that shows on the phone screen at the moment it le
         else if (cols.length && !busy(st)) deploy(st, cols[Math.floor(rand() * cols.length)]);
       }
       const r = tickGame(st);
+      // The shots of one tick leave from the same view, onto the same cubes (a shot's cube goes only
+      // when it lands): one picture serves them all.
+      const screen = r.shots.length ? pixels(st, camPos(st), lookAt(st), 14, 0.66, 780, 1180) : null;
       for (const s of r.shots) {
         shots++;
-        const shown = pixels(st, camPos(st), lookAt(st), 14, 0.66, 780, 1180).get(s.cell) || 0;
+        const shown = screen.get(s.cell) || 0;
         assert.ok(shown > 0, `${LEVELS[n].name}: a shot at tick ${st.tick} took cube ${s.cell}, which does not show on the screen`);
       }
     }
