@@ -944,6 +944,7 @@ function colourCleared(c) {
 // and as soon as every level has been won, whichever was the last one missing.
 function win() {
   state = 'won';
+  armed = null; showPower();
   const clean = att.undos === 0;
   $('undo').disabled = true;
   closePreview(); inspect(-1); teach();
@@ -1401,4 +1402,8 @@ window.crumble = {
   },
   snapshot,
   start: n => start(n, true), send: onSend, undo, checkForUpdate,
+  // The level's power-up: { kind, left, armed }, and using it as the button does (a swap or a lift
+  // with the line or pad, `arg`).
+  get power() { return st.power && { ...st.power, armed }; },
+  usePower: arg => (st.power?.kind === 'pad' || arg === undefined ? onPower() : (state === 'play' || state === 'jam') && usePowerNow(arg)),
 };
