@@ -7,7 +7,7 @@
 // Frames are driven one by one (60 a second of game time), so a slow machine plays the same game.
 // Run: node tools/soak.mjs [rounds=8] [first level=4]   (PROFILE=1 also prints the heaviest functions;
 // TAUGHT=1 plays as someone who has held a front, so the marks under the fronts are off). Exits 1
-// when the page threw.
+// when the page threw, or the level being played stopped ticking.
 import { chromium } from './playwright.mjs';
 import { serve } from './serve.mjs';
 
@@ -16,7 +16,7 @@ const ROUNDS = Number(process.argv[2] || 8), FIRST = Number(process.argv[3] || 4
 const { url, close } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-precise-memory-info'] });
 const rows = [];
-let bad = 0;
+let bad = 0, stalled = 0;
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.on('pageerror', e => { console.log('page error:', e.message); bad++; });
@@ -52,7 +52,16 @@ try {
   const cdp = await page.context().newCDPSession(page);
   await page.goto(`${url}?level=${FIRST}`);
   await page.waitForFunction(() => window.crumble && document.getElementById('loading').hidden, null, { timeout: 60000, polling: 250 });
-  const run = frames => page.evaluate(f => { for (let k = 0; k < f; k++) window.__frame(1000 / 60); }, frames);
+  // Frames, counted as stalled when a level being played did not tick in them: a page over the game
+  // (the level page) stops it, and the soak would go on measuring an idle page.
+  const run = async frames => {
+    const ticked = await page.evaluate(f => {
+      const g = window.crumble, from = g.state === 'play' ? g.board.tick : -1;
+      for (let k = 0; k < f; k++) window.__frame(1000 / 60);
+      return from < 0 || g.board.tick !== from;
+    }, frames);
+    if (!ticked) { console.log(`the level stopped ticking (level ${await page.evaluate(() => window.crumble.level + 1)})`); stalled++; }
+  };
   // One send: a front that can shoot now, else any. Never the last crew member: a won level moves on
   // by itself after 2.4 s of wall time (js/main.js win()), and the rounds must stay on their two levels.
   const send = () => page.evaluate(() => {
@@ -96,11 +105,11 @@ try {
       if (k % 4 === 3) await page.evaluate(() => window.crumble.undo());
       if (k === 10) await hideShow();
       if (k === 14) { await press('next'); await run(30); await send(); await run(30); await press('prev'); await run(30); }
-      if (k === 18 && round % 2) await press('again');
+      if (k === 18 && round % 2) { await press('again'); await press('restart'); } // The level's name opens the level page, which stops the game; its Restart closes it.
       if (await page.evaluate(() => window.crumble.state === 'jam')) await page.evaluate(() => window.crumble.undo());
     }
     await sample(round, 'played');
-    if (process.env.PROFILE && round === 2) {
+    if (process.env.PROFILE && round === Math.min(2, ROUNDS)) { // With fewer than two rounds, it is printed after the last one.
       const { profile } = await cdp.send('Profiler.stop');
       const self = new Map(), dt = new Map();
       for (let k = 0; k < profile.samples.length; k++) dt.set(profile.samples[k], (dt.get(profile.samples[k]) || 0) + (profile.timeDeltas[k] || 0));
@@ -124,4 +133,4 @@ try {
 }
 const first = rows.find(r => r.round === 1), last = rows[rows.length - 1];
 if (first && last) console.log(`heap ${(first.heap / 1e6).toFixed(1)} -> ${(last.heap / 1e6).toFixed(1)} MB, nodes ${first.nodes} -> ${last.nodes}, listeners ${first.listeners} -> ${last.listeners}, timers ${first.timers} -> ${last.timers}, frame JS mean ${first.mean.toFixed(2)} -> ${last.mean.toFixed(2)} ms`);
-if (bad) process.exitCode = 1;
+if (bad || stalled) process.exitCode = 1;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeBoard, step, settle, setView, isExposed, swingNext, yawRad, pitchRad, Attempt, SEEK, START_PITCH, TURN } from '../js/logic.js';
+import { makeBoard, cloneBoard, step, tickGame, settle, setView, isExposed, swingNext, yawRad, pitchRad, checkOf, Attempt, SEEK, START_PITCH, TURN } from '../js/logic.js';
 import * as V from '../js/view.js';
 
 // The few helpers these tests need, as test/logic.test.mjs has them.
@@ -148,4 +148,28 @@ test('the screen glides to the swing of the board it shows, not to one kept from
   V.settleOn(look, b); // the next level starts
   assert.equal(V.swingFirst(look, b), true, 'the tick waits for the screen');
   assert.deepEqual([look.to.yaw, look.to.pitch], [yawRad(vb[0]), pitchRad(vb[1])], `the screen glides to this board's swing (${vb}), not the other's (${va})`);
+});
+
+test('an undo while the camera has swung keeps the height the player left it at, and plays back the same', () => {
+  // Red is sent, then green's swing takes the camera up over the pit, and the player undoes the send
+  // while it is still up there.
+  const start = makeBoard(pit());
+  start.slots = [crew(0, 1, 1), null];
+  start.columns = [[crew(1, 0, 1)]];
+  const att = new Attempt(cloneBoard(start)), look = V.newLook();
+  assert.ok(att.send(0), 'red is sent');
+  while (att.board.tick < 4 * SEEK && !(att.board.pitch > START_PITCH + 10)) tickGame(att.board);
+  assert.ok(att.board.pitch > START_PITCH + 10, `the camera swung up over the pit (pitch ${att.board.pitch})`);
+  V.settleOn(look, att.board);
+  look.rampAt = att.board.tick; look.aheadKey = 'kept for the board before';
+  const home = att.board.home;
+  att.undo();
+  V.keepView(look, att, home);
+  assert.equal(att.board.home, START_PITCH, 'the board given back comes back to the height the player left the camera at');
+  assert.ok(look.rampAt === undefined && look.aheadKey === undefined, 'and the screen forgets what it kept for the board before');
+  for (let k = 0; k < 400; k++) tickGame(att.board);
+  assert.equal(att.board.pitch, START_PITCH, 'after green swings again, the camera comes back down to it');
+  const back = Attempt.restore(start, JSON.parse(JSON.stringify(att.save())));
+  assert.ok(back, 'the attempt saved after the undo restores');
+  assert.deepEqual([checkOf(back.board), back.board.pitch, back.board.home], [checkOf(att.board), att.board.pitch, att.board.home], 'to the same board and view');
 });

@@ -38,7 +38,9 @@ export class Sound {
       this.master.gain.value = this._on ? VOLUME : 0;
       this.master.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    // Not only 'suspended': iOS leaves a context 'interrupted' after a call or the lock screen, and
+    // until it runs no note ends and lets go. A refused start waits for the next tap, and is no error.
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
 
   tone(freq, dur, { type = 'sine', vol = 0.3, slide = 0, delay = 0 } = {}) {

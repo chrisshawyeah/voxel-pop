@@ -766,11 +766,12 @@ function onSend(ci) {
 function undo() {
   if ((state !== 'play' && state !== 'jam') || !att.canUndo) return;
   sound.unlock();
+  const home = st.home; // the height the player left the camera at, kept through the undo (V.keepView)
   att.undo(); // counts it: a win after this is not a clean clear
   gen++;
   state = 'play'; jamClock = 0; winClock = 0; clock = 0;
   st = att.board;
-  keepView(); // the board from before the send keeps the view on the screen now
+  V.keepView(look, att, home); // the board from before the send keeps the view on the screen now
   say('', 0);
   saveAttempt();
   showBoard();
@@ -1173,13 +1174,6 @@ const look = V.newLook(); // the view on the screen and who has it (js/view.js)
 // Before each tick: while the player has the sculpture, the board takes their view (and drops any
 // aim an old attempt left); after the rest the sculpture's own turn comes back (V.beforeTick).
 const viewBeforeTick = () => V.beforeTick(look, att, null);
-
-// The board takes exactly the view on the screen (an undo's board is from before the send).
-function keepView() {
-  if (look.hand === 'ramp') look.hand = 'auto';
-  att.view(R.yawUnits(look.yaw), R.pitchUnits(look.pitch), look.hand === 'auto' ? R.TURN : 0);
-  look.gy = look.gp = 0; look.to = null;
-}
 
 // A level's start, or a level coming back: the screen shows the board's view as it is. A board
 // left standing still (a page closed mid-drag) takes up its turn again. An aim left by a finger in

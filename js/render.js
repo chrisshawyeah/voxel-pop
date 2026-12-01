@@ -6,7 +6,7 @@
 // chips that fall away; the sculpture gives a little under fire, drops into place at a level's
 // start, and a colour cleared sends a ring out from under it.
 import * as THREE from 'three';
-import { camBack } from './logic.js';
+import { camBack, yawRad } from './logic.js';
 
 const CHIP_POOL = 1400;
 const PUFF_POOL = 48;
@@ -170,8 +170,13 @@ export class Stage {
     this.flashes.clear();
     this.pops.length = 0;
     this.wob = this.wobV = 0;
+    this.sculpt.scale.set(1, 1, 1); // update() sets the squash only while a wobble moves, so one stopped here would stay
     this.drop = build && !calm() ? 0 : null;
     this.sculpt.position.y = this.drop === null ? 0 : DROP;
+    // A shot can land in the tick that runs before this board's first frame is drawn (js/main.js
+    // frame()): its puff and chips go where the cube stands on this board, not on the last one.
+    this.spin.rotation.y = yawRad(board.yaw);
+    this.spin.updateMatrixWorld(true);
     this.clearChips(); // chips of cubes an undo put back would fly over them
     this.frame();
   }

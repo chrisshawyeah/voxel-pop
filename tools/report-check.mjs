@@ -73,10 +73,13 @@ try {
     const slow = events(s).filter(x => /^Slow/.test(x.ev.message?.formatted || ''));
     if (!slow.length) console.log('reporter state:', JSON.stringify(await page.evaluate(() => window.__report?.())), 'sent:', events(s).map(x => x.ev.message?.formatted || x.ev.exception?.values?.[0]?.value).join(' | '));
     ok(slow.length === 1 && slow[0].ev.level === 'warning' && slow[0].ev.extra.fps < 20 && slow[0].ev.extra.held && 'kept' in slow[0].ev.extra.held, `slow frames are sent once, with what the game held (${slow[0] ? JSON.stringify(slow[0].ev.extra).slice(0, 160) : 'none'})`);
+    // 20 new errors, more than the limit leaves room for: sending goes on up to the limit and stops
+    // there (js/report.js MAX_EVENTS); at most 8 would pass with none of them sent.
+    const before = s.errors.length;
     for (let k = 0; k < 20; k++) await page.evaluate(n => setTimeout(() => { throw new Error(`error number ${n}`); }, 0), k);
     await page.waitForTimeout(500);
-    ok(s.sent.length <= 8, `at most 8 a visit (${s.sent.length})`);
-    ok(s.errors.length >= 3 && s.errors.every(m => /thrown|promise|error number/.test(m)), `the game saw only the errors made here (${s.errors.length})`);
+    ok(s.sent.length === 8, `8 a visit, no more (${s.sent.length})`);
+    ok(s.errors.length === before + 20 && s.errors.every(m => /thrown|promise|error number/.test(m)), `the game saw only the errors made here (${s.errors.length}, ${before} before the 20)`);
     await page.close();
   }
   {
