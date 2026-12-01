@@ -139,7 +139,22 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   it to almost straight above. A flick keeps turning a
   little; the sculpture stays still for a moment after you let go, then takes up its own turn
   again. While you hold it the crew aim at what you see, and a saved attempt keeps every turn, so
-  it comes back to the same cubes.
+  it comes back to the same cubes. The screen always shows the sculpture where the rules look
+  from: turning on its own (at 3x too) it never trails the turn, and when the camera swings round
+  for crew who waited (as soon as it turns again after you let go, if they waited while you held
+  it) the screen glides there first and the shot leaves once it has arrived, so every cube hit
+  shows on the screen as it is hit (`js/view.js`; `test/view.test.mjs`, and
+  `node tools/screen-check.mjs` in a browser). The one gap left is the rules' own: while it turns
+  they look from the middle of each 64th of a turn (`VIEW_STEP` in `js/logic.js`), up to 2.8
+  degrees from the screen, so about one shot in 200 to 500 takes a cube that showed them only a
+  sliver and the screen not at all.
+- Errors and slow play are reported to GlitchTip, Chris's error tracker (project `crumble-crew`):
+  a script error or a promise nobody caught, and "slow" when the frames stay under 20 a second for
+  6 seconds, each with the build, the level and what the game held, nothing about the player, at
+  most 8 a visit (`js/report.js`, loaded after the page so the first screen never waits for it;
+  `node tools/report-check.mjs` checks it in a browser). It sends to GlitchTip's ingest address on
+  the monitoring server, which takes events and nothing else. Every 15 minutes a Helm job there
+  (`glitchtip-work`) files each new issue as a Work item in this space.
 - The crew buttons work with a tap, a click, or Tab then Enter or Space.
 - In a short window (a phone held sideways, a short laptop window) the sculpture sits beside the
   pads and lines.
@@ -163,10 +178,12 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | The look of the crew, pads, top bar and short-window layout | `css/game.css` |
 | Sounds | `js/audio.js` (every sound is made in code). Ordinary pops are soft and at most about 9 a second (`POP_GAP`); the bright rising notes are for a crew member finishing, a colour cleared and a win. |
 | The 3D look: cubes, lights, camera framing, chips, puffs, the build at a level's start | `js/render.js` |
+| What is reported to GlitchTip, and when play counts as slow | `js/report.js` (`SLOW_MS`, `SLOW_FOR`, `MAX_EVENTS`); the early catch in `index.html` |
+| A long session: what the page holds and how long a frame takes | `node tools/soak.mjs [rounds] [level]` (`PROFILE=1` names the heaviest functions); `window.crumble.held` |
 | Where crew aim (nearest the front, or nearest the point under a finger) | `aim()`, `aimDistance()` and `setAim()` in `js/logic.js` |
 | The lens above the thumb: its size, zoom and place, the rings on the cubes the crew would hit | `LENS_ZOOM`, `LENS_SIZE`, `LENS_LIFT` and `drawLens()` in `js/render.js` |
 | What shows first: on a slow connection the pads and crew are drawn before the 3D library (three.js, most of the download) arrives, with an outline where the sculpture will stand; a tap sends nobody and the rules wait until it is drawn | `loadStage()` and the stand-in `stage` in `js/main.js`, `.loading` in `css/game.css`, the `modulepreload` list in `index.html` |
-| Turning and tilting by hand | the view section of `js/main.js` (`TURN_PX`, `TILT_PX`, `FLING`, `REST`); the sculpture's own turn, the camera's range and how long crew wait before the camera looks around are `TURN`, `PITCH_MIN`/`PITCH_MAX`, `SEEK`, `LOOK` and `STALL` in `js/logic.js` |
+| Turning and tilting by hand, and the screen following the rules' view | `js/view.js` (`TURN_PX`, `TILT_PX`, `FLING`, `REST`, `SWING_GLIDE`), wired in the view section of `js/main.js`; the sculpture's own turn, the camera's range and how long crew wait before the camera looks around are `TURN`, `PITCH_MIN`/`PITCH_MAX`, `SEEK`, `LOOK` and `STALL` in `js/logic.js` |
 
 To try a change on your own computer, serve the folder and open it (the page loads modules,
 so opening `index.html` straight from the disk does not work):
