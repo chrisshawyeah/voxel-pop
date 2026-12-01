@@ -189,7 +189,7 @@ test('one targeting rule: the cube nearest the front, so turning the sculpture a
   assert.deepEqual(a.cells, b.cells);
 });
 
-test('a finger aims: the crew hit the cube of their colour nearest the point under it', () => {
+test('an aim on the board (a finger, in attempts saved with the lens): the crew hit the cube of their colour nearest it', () => {
   const m = solid(5);
   const st = makeBoard(m);
   setView(st, 0, START_PITCH, 0);
@@ -226,7 +226,7 @@ test('a finger aims: the crew hit the cube of their colour nearest the point und
   assert.equal(setAim(st, [1e9, 0]), false, 'and not off in the distance');
 });
 
-test('an aim is kept with the attempt: played back, the same cubes go', () => {
+test('an attempt saved with the aims of a finger (27nov to 1dec) still plays back: the same cubes go', () => {
   const L = buildLevel(8);
   const a = new Attempt(cloneBoard(L.board));
   const aims = [[0, 0], [30, -10], [-25, 20], null];
@@ -1067,8 +1067,37 @@ test('the stand-in stage answers everything the game asks of the stage before it
   const asked = [...new Set([...mainSrc.matchAll(/\bstage\.([A-Za-z_]\w*)/g)].map(m => m[1]))];
   assert.ok(asked.length >= 10, 'the game asks the stage for its pieces');
   for (const name of asked) assert.ok(name in standIn, `the stand-in has stage.${name}`);
-  assert.doesNotThrow(() => { standIn.hideLens(); standIn.lensAt(1, 2); standIn.setAims([]); }, 'the lens calls of every frame');
-  assert.equal(standIn.aimOf(1, 2), null, 'no finger aims before the sculpture is drawn');
+});
+
+test('no lens: a finger on the sculpture turns it and aims nobody, so the crew hit the cube nearest the front (4dec)', async () => {
+  const render = readFileSync(new URL('../js/render.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(render, /lensAt|drawLens|aimOf|LENS_/, 'the stage draws no lens');
+  assert.doesNotMatch(mainSrc, /lensAt|hideLens|aimOf|setAims|aimFinger|AIM_UNIT/, 'the game keeps no finger to aim with and asks for no lens');
+  // viewBeforeTick() and keepView() from js/main.js, on a board an attempt saved with the lens left
+  // aimed low: held, the board takes the view on the screen with no aim, and the crew hit the front
+  // cube again.
+  const R = await import('../js/logic.js');
+  const page = new Function('R', 'att', 'look', `
+    const YAW_FOLLOW = 8, st = att.board;
+    ${mainPart('viewBeforeTick')}
+    ${mainPart('keepView')}
+    return { viewBeforeTick, keepView };
+  `);
+  const st = makeBoard(solid(5));
+  setView(st, 0, START_PITCH, 0);
+  const front = target(st, 0);
+  const a = new Attempt(st);
+  assert.ok(a.view(0, START_PITCH, 0, [0, -40 * AIM_UNIT]));
+  assert.notEqual(target(st, 0), front, 'aimed low by an older save');
+  const look = { yaw: 0, pitch: pitchRad(START_PITCH), hand: 'drag' };
+  const { viewBeforeTick, keepView } = page(R, a, look);
+  advance(st, 1); viewBeforeTick();
+  assert.equal(st.aimAt, null, 'held, the board takes the view with no aim');
+  assert.equal(target(st, 0), front, 'and the crew hit the front cube again');
+  advance(st, 2); look.yaw = 0.5; viewBeforeTick();
+  advance(st, 3); look.hand = 'auto'; keepView();
+  assert.equal(a.views.length, 4);
+  assert.ok(a.views.slice(1).every(v => v.length === 4), 'no view the game keeps has an aim');
 });
 
 test('the forecast in words wraps to fit a phone, under a short condition', () => {
