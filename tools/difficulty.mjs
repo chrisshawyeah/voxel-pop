@@ -16,7 +16,7 @@
 //   node tools/difficulty.mjs        every level
 //   node tools/difficulty.mjs 17     level 17 only
 import { LEVELS, buildLevel } from '../js/levels.js';
-import { plan, greedyCheck, hastyCheck, lineHolds, forecastCheck, hastyForecastCheck, backtrackCheck, firingTime, curveMisses, hiddenColours, GREEDY_PLAYS } from './players.mjs';
+import { plan, greedyCheck, hastyCheck, lineHolds, hastyForecastCheck, curveChecks, firingTime, curveMisses, hiddenColours, GREEDY_PLAYS } from './players.mjs';
 
 const only = process.argv.slice(2).find(a => /^\d+$/.test(a));
 const pad = (v, n) => String(v).padStart(n);
@@ -29,14 +29,16 @@ for (let n = 0; n < LEVELS.length; n++) {
   const p = plan(L.board, { holds: line => lineHolds(L.board, line) });
   const rate = greedyCheck(L.board);
   const hasty = hastyCheck(L.board);
-  const fc = forecastCheck(L.board), fch = hastyForecastCheck(L.board), back = backtrackCheck(L.board);
+  // On a level built around its power-up the follower and the undo player use it (curveChecks); `bare`
+  // is the follower who never does, printed after the level's name with its band.
+  const { fc, back, bare } = curveChecks(L.def, L.board), fch = hastyForecastCheck(L.board);
   m[n] = { fc: fc.rate, undos: back.undos };
   const hidden = L.board.columns.flat().filter(s => s.hidden).length;
   const hid = hiddenColours(L.board);
   const verdict = p.win === true ? (p.holds ? 'yes' : 'NOT HELD') : p.win === null ? 'gave up' : 'NO';
   const fire = p.line ? firingTime(L.board, p.line) : NaN;
   const undoMiss = back.undos === null || back.undos > L.def.undos ? 'MISS' : '    ';
-  console.log(`${pad(n + 1, 2)} ${L.def.name.padEnd(14)} ${pad(L.board.total, 5)}  ${pad(L.shooters, 4)}  ${pad(L.board.slots.length, 4)}  ${hidden}  ${`${hid.full}+${hid.part}`.padEnd(3)}  ${verdict.padEnd(4)}  ${pad(rate, 4)}% ${band(L.def.greedy, rate)}  ${pad(hasty, 4)}%  ${pad(fc.rate, 3)}% ${band(L.def.follow, fc.rate)}  ${pad(fch.rate, 3)}%  ${pad(back.rate, 3)}% ${pad(back.undos ?? '-', 3)} (<=${L.def.undos}) ${undoMiss}  ${pad(fc.sends, 2)}/${pad(back.sends, 2)}  ${fire.toFixed(1)}s`);
+  console.log(`${pad(n + 1, 2)} ${L.def.name.padEnd(14)}${L.def.needs ? ` [${L.def.power} needed: ${bare.rate}% without, band ${L.def.bare.join('-')}%]` : ''} ${pad(L.board.total, 5)}  ${pad(L.shooters, 4)}  ${pad(L.board.slots.length, 4)}  ${hidden}  ${`${hid.full}+${hid.part}`.padEnd(3)}  ${verdict.padEnd(4)}  ${pad(rate, 4)}% ${band(L.def.greedy, rate)}  ${pad(hasty, 4)}%  ${pad(fc.rate, 3)}% ${band(L.def.follow, fc.rate)}  ${pad(fch.rate, 3)}%  ${pad(back.rate, 3)}% ${pad(back.undos ?? '-', 3)} (<=${L.def.undos}) ${undoMiss}  ${pad(fc.sends, 2)}/${pad(back.sends, 2)}  ${fire.toFixed(1)}s`);
 }
 if (only === undefined) {
   const misses = curveMisses(LEVELS, m);

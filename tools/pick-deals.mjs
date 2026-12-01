@@ -30,7 +30,7 @@ import { spawn } from 'node:child_process';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { LEVELS, dealLevel, buildLevel, rng } from '../js/levels.js';
-import { greedyRate, greedyCheck, hastyCheck, forecastCheck, backtrackCheck, forecastFirst, measure, lineHolds, earlyParks, plan, firingTime, curveMisses, PARK_MIN } from './players.mjs';
+import { greedyRate, greedyCheck, hastyCheck, forecastCheck, backtrackCheck, curveChecks, forecastFirst, measure, lineHolds, earlyParks, plan, firingTime, curveMisses, PARK_MIN } from './players.mjs';
 
 const args = process.argv.slice(2);
 const write = args.includes('--write');
@@ -67,7 +67,8 @@ function pick(n) {
     if (k < 0 || k >= LEVELS.length || k === n) continue;
     if (assume[k + 1]) { m[k] = assume[k + 1]; continue; }
     const b = buildLevel(k).board;
-    m[k] = { fc: forecastCheck(b).rate, undos: backtrackCheck(b).undos };
+    const c = curveChecks(LEVELS[k], b); // a neighbour built around its power-up is measured using it
+    m[k] = { fc: c.fc.rate, undos: c.back.undos };
   }
   // The level's own settings first, then the rest of the grid, nearest first.
   const grid = [];
