@@ -159,11 +159,24 @@ export function boardFrame(look, dt, st, playing, phase, tickSeconds) {
   }
 }
 
-// The screen shows the board's view exactly, as it is now (a level's start, an undo). What
-// swingFirst and the ramp kept was for the board before: another level can start the same, to the
-// tick (5 and 10, 8 and 14).
+// The screen shows the board's view exactly, as it is now (a level's start, a level coming back;
+// an undo keeps the screen's view instead, keepView). What swingFirst and the ramp kept was for the
+// board before: another level can start the same, to the tick (5 and 10, 8 and 14).
 export function settleOn(look, st) {
   look.yaw = R.yawRad(st.yaw); look.pitch = R.pitchRad(st.pitch);
+  look.gy = look.gp = 0; look.to = null;
+  look.aheadKey = look.rampAt = undefined;
+}
+
+// An undo: the board from before the send takes the view on the screen now, so the view does not
+// jump back. Turning on its own, it takes the height the player left the camera at (`home`, the
+// board's before the undo), not one the camera swung to for crew who wait: the height a view sets
+// is the one the camera comes back to for good (R.setView). What swingFirst and the ramp kept was
+// for the board before, as in settleOn.
+export function keepView(look, att, home) {
+  if (look.hand === 'ramp') look.hand = 'auto';
+  const auto = look.hand === 'auto';
+  att.view(R.yawUnits(look.yaw), auto ? home : R.pitchUnits(look.pitch), auto ? R.TURN : 0);
   look.gy = look.gp = 0; look.to = null;
   look.aheadKey = look.rampAt = undefined;
 }

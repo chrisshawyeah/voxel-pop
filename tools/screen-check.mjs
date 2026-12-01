@@ -9,8 +9,8 @@
 // shows in it, as a share of one face seen square on.
 // Run: node tools/screen-check.mjs [level ...]   (default 10 11 20: the teapot, the birdcage, the atom)
 // Playwright comes from the repo's own node_modules (npm i --no-save playwright), else from ~/code
-// (designjourneys has one). Exits 1 when a cube shot at did not show, or no shot was checked flung
-// or at 3x.
+// (designjourneys has one). Exits 1 when a cube shot at did not show, or no shot was checked flung,
+// at 3x or as the camera swung round for crew who wait.
 import { chromium } from './playwright.mjs';
 import { serve } from './serve.mjs';
 
@@ -75,7 +75,8 @@ try {
           const dPitch = Math.abs(v.shown[1] - R.pitchRad(st.pitch)) * 180 / Math.PI;
           // How far the screen turned while the shot flew (for a landing).
           const turned = f => (c.from.has(f) ? Math.abs(Math.atan2(Math.sin(v.shown[0] - c.from.get(f)), Math.cos(v.shown[0] - c.from.get(f)))) * 180 / Math.PI : -1);
-          const rec = (f, when, px) => c.res.push({ when, share: (px.get(f.cell) || 0) / face, hand: v.hand, speed: window.crumble.speed, tick: st.tick, cell: f.cell, dYaw, dPitch, turned: turned(f) });
+          // swung: the shot left in the tick the camera swung round for crew who wait (js/logic.js swing()).
+          const rec = (f, when, px) => c.res.push({ when, share: (px.get(f.cell) || 0) / face, hand: v.hand, speed: window.crumble.speed, tick: st.tick, cell: f.cell, dYaw, dPitch, turned: turned(f), swung: when === 'leave' && st.hold === R.FLIGHT });
           if (fresh.length) { const px = picture(null); for (const f of fresh) { c.seen.add(f); c.from.set(f, v.shown[0]); rec(f, 'leave', px); } }
           for (const f of gone) rec(f, 'land', picture(f)); // each with only itself put back: another popping this frame does not count as covering it
         }
@@ -142,6 +143,8 @@ for (const [lo, hi] of [[0, 5], [5, 15], [15, 30], [30, 360]]) {
 }
 // A flick is a fling only when it is let go within 90 ms of wall time of its last move (js/main.js
 // pointerup), so a slow machine can check no flung shot at all; nor any at 3x if the pads never fill.
-const flung = all.filter(r => r.hand === 'fling').length, fast = all.filter(r => r.speed > 1).length;
-console.log(`${all.length} shots checked (${flung} flung, ${fast} at 3x); ${misses.length} on a cube the screen did not show`);
-if (misses.length || bad || all.length < 100 || !flung || !fast) process.exitCode = 1;
+// The screen glides to a swing before its shot leaves (js/view.js swingFirst): a run with no swing
+// checked would pass without it.
+const flung = all.filter(r => r.hand === 'fling').length, fast = all.filter(r => r.speed > 1).length, swung = all.filter(r => r.swung).length;
+console.log(`${all.length} shots checked (${flung} flung, ${fast} at 3x, ${swung} leaving as the camera swung); ${misses.length} on a cube the screen did not show`);
+if (misses.length || bad || all.length < 100 || !flung || !fast || !swung) process.exitCode = 1;

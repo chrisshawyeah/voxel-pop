@@ -23,6 +23,9 @@ test('an undo keeps a lean copy of the board, and the board it gives back plays 
   for (let t = 0; t < 60; t++) R.tickGame(a.board);
   while (a.canUndo) {
     a.undo();
+    // A board with no sight caches plays the same, only slower (every read misses), so the size is
+    // what shows they came back.
+    assert.equal(bytes(a.board), full, 'the board an undo gives back has its sight caches again');
     const ref = whole.pop();
     assert.deepEqual(R.checkOf(a.board), R.checkOf(ref), 'undo gives back the board from before the send');
     for (let t = 0; t < 400; t++) { R.tickGame(a.board); R.tickGame(ref); }
@@ -50,4 +53,22 @@ test('a finished note lets go of the sound graph', async () => {
   await new Promise(r => setTimeout(r, 20));
   assert.equal(live.size, 0, 'every note let go once it ended');
   delete globalThis.window;
+});
+
+test('a tap starts the sound again after iOS stopped it, and a start that fails is no error', async () => {
+  // iOS Safari leaves a context 'interrupted' after a call or the lock screen: its clock stands
+  // still, so no note ends and lets go until it runs again.
+  let resumed = 0;
+  const failed = [];
+  const onFail = e => failed.push(e);
+  process.on('unhandledRejection', onFail);
+  globalThis.window = { AudioContext: class { constructor() { this.currentTime = 0; this.state = 'interrupted'; this.destination = {}; } createGain() { return { connect() {}, gain: { value: 0 } }; } resume() { resumed++; return Promise.reject(new Error('not allowed yet')); } } };
+  const { Sound } = await import('../js/audio.js');
+  const s = new Sound();
+  s.unlock();
+  await new Promise(r => setTimeout(r, 20));
+  process.off('unhandledRejection', onFail);
+  delete globalThis.window;
+  assert.equal(resumed, 1, 'the tap asked the stopped context to run again');
+  assert.equal(failed.length, 0, 'and its refusal went nowhere');
 });
