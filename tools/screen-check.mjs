@@ -45,7 +45,7 @@ try {
     await page.evaluate(async base => {
       const S = await import(`${base}tools/sight.mjs`);
       const R = await import(`${base}js/logic.js`);
-      const c = { seen: new WeakSet(), prev: [], board: null, res: [] };
+      const c = { seen: new WeakSet(), prev: [], board: null, res: [], from: new WeakMap() };
       // Where the screen's camera stands, in the rules' grid, for the view the game drew (js/render.js
       // frame(): the sculpture turned by yaw, the camera pitch above level, camBack for this canvas).
       const screenCam = (st, yaw, pitch, aspect) => {
@@ -74,8 +74,10 @@ try {
           const ruleYaw = R.yawRad(st.spin ? Math.floor(st.yaw / R.VIEW_STEP) * R.VIEW_STEP + R.VIEW_STEP / 2 : st.yaw);
           const dYaw = Math.abs(Math.atan2(Math.sin(v.shown[0] - ruleYaw), Math.cos(v.shown[0] - ruleYaw))) * 180 / Math.PI;
           const dPitch = Math.abs(v.shown[1] - R.pitchRad(st.pitch)) * 180 / Math.PI;
-          const rec = (f, when, px) => c.res.push({ when, share: (px.get(f.cell) || 0) / face, hand: v.hand, speed: window.crumble.speed, tick: st.tick, cell: f.cell, dYaw, dPitch });
-          if (fresh.length) { const px = picture(null); for (const f of fresh) { c.seen.add(f); rec(f, 'leave', px); } }
+          // How far the screen turned while the shot flew (for a landing).
+          const turned = f => (c.from.has(f) ? Math.abs(Math.atan2(Math.sin(v.shown[0] - c.from.get(f)), Math.cos(v.shown[0] - c.from.get(f)))) * 180 / Math.PI : -1);
+          const rec = (f, when, px) => c.res.push({ when, share: (px.get(f.cell) || 0) / face, hand: v.hand, speed: window.crumble.speed, tick: st.tick, cell: f.cell, dYaw, dPitch, turned: turned(f) });
+          if (fresh.length) { const px = picture(null); for (const f of fresh) { c.seen.add(f); c.from.set(f, v.shown[0]); rec(f, 'leave', px); } }
           for (const f of gone) rec(f, 'land', picture(f)); // each with only itself put back: another popping this frame does not count as covering it
         }
       };
@@ -133,6 +135,11 @@ for (const [k, rs] of [...groups].sort()) {
   console.log(`${k.padEnd(16)} ${String(rs.length).padStart(5)} shots, ${hidden} not on screen at all, ${thin} under ${MIN_SHARE * 100}% of a face; screen up to ${most('dYaw')} deg of turn and ${most('dPitch')} of tilt from the rules' view`);
 }
 const misses = all.filter(r => r.share < MIN_SHARE);
-for (const r of misses.slice(0, 12)) console.log(`  level ${r.level} tick ${r.tick}: cube ${r.cell} ${r.when} (${r.hand}${r.speed > 1 ? ', 3x' : ''}) showed ${(r.share * 100).toFixed(1)}% of a face, the screen ${r.dYaw.toFixed(1)} deg of turn from the rules' view`);
+for (const r of misses.slice(0, 12)) console.log(`  level ${r.level} tick ${r.tick}: cube ${r.cell} ${r.when} (${r.hand}${r.speed > 1 ? ', 3x' : ''}) showed ${(r.share * 100).toFixed(1)}% of a face, the screen ${r.dYaw.toFixed(1)} deg of turn from the rules' view${r.turned >= 0 ? `, turned ${r.turned.toFixed(0)} deg in its flight` : ''}`);
+const lands = all.filter(r => r.when === 'land' && r.turned >= 0);
+for (const [lo, hi] of [[0, 5], [5, 15], [15, 30], [30, 360]]) {
+  const b = lands.filter(r => r.turned >= lo && r.turned < hi);
+  if (b.length) console.log(`landings turned ${lo}-${hi} deg in flight: ${b.length}, ${b.filter(r => !(r.share > 0)).length} not on screen`);
+}
 console.log(`${all.length} shots checked; ${misses.length} on a cube the screen did not show`);
 if (misses.length || bad || all.length < 100) process.exitCode = 1;
