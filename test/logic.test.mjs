@@ -963,7 +963,8 @@ test('the hasty greedy player loses what the waiting one wins, but only when it 
   for (let k = 0; k < 50; k++) assert.equal(greedy(st, g), true, 'waiting always wins');
 });
 
-test('the speed-up: 3x only while nothing can be sent, 1x while a crew member lands or a finger is down', () => {
+test('the speed-up: 4x only while nothing can be sent, 1x while a crew member lands or a finger is down', () => {
+  assert.equal(FAST, 4, 'every pad full or every line empty: four times as fast (1dec)');
   const st = makeBoard(stack(1, 1, 1));
   st.slots = [null, null];
   st.columns = [[crew(0, 0, 1), crew(1, 0, 1)], [crew(2, 0, 1)]];
@@ -986,7 +987,7 @@ test('the speed-up: 3x only while nothing can be sent, 1x while a crew member la
 test('the timed test players keep the game\'s clock', () => {
   // Sixty red cubes in one stack, three red crew of 20 in one line, three pads, a tap every 600 ms.
   // The first goes at tick 0. With a pad free and crew in the line the board runs at 1x however
-  // long the player waits, so the next tap's 600 ms are 18 ticks; once the line is empty, 3x.
+  // long the player waits, so the next tap's 600 ms are 18 ticks; once the line is empty, FAST (4x).
   const st = makeBoard({ sx: 1, sy: 60, sz: 1, cells: new Uint8Array(60).fill(1), palette: ['#f00'] });
   st.slots = [null, null, null];
   st.columns = [[crew(0, 0, 20), crew(1, 0, 20), crew(2, 0, 20)]];
@@ -994,12 +995,24 @@ test('the timed test players keep the game\'s clock', () => {
   const r = onClock(st, 600, b => { if (!b.columns[0].length) return -1; at.push(b.tick); return 0; });
   assert.equal(r.win, true);
   assert.deepEqual(at, [0, 18, 36]);
-  assert.ok(r.seconds < r.ticks / 30 && r.seconds > r.ticks / 90, `${r.ticks} ticks in ${r.seconds} s: some at 3x, not all`);
+  assert.ok(r.seconds < r.ticks / 30 && r.seconds > r.ticks / (30 * FAST), `${r.ticks} ticks in ${r.seconds} s: some at ${FAST}x, not all`);
+  // Exactly: the last send at tick 36 (1.2 s), then the ticks after it at 1x until its crew member
+  // has landed and every pad is taken or the line is empty, and FAST times as fast from then on.
+  // The same sends timed by hand: each tick takes 1/30 s, or 1/(30 x FAST) s when pace() says so.
+  const fast = cloneBoard(st);
+  let t = 0;
+  for (let k = 0; !isWon(fast);) {
+    if (k < 3 && fast.tick === 18 * k) { deploy(fast, 0, LAND); k++; continue; }
+    t += 1 / (30 * pace(fast));
+    tickGame(fast);
+  }
+  assert.equal(fast.tick, r.ticks);
+  assert.ok(Math.abs(t - r.seconds) < 1e-9, `the clock by hand says ${t} s, the players' ${r.seconds} s`);
   assert.equal(firingTime(st, [0, 0, 0]), onClock(st, 0, b => (b.columns[0].length ? 0 : -1)).seconds, 'firingTime is the same clock');
   // 150 ms apart (the hasty players) is 4.5 ticks. A tap lands at its real time, between ticks when
   // that is when it falls: the second send goes between ticks four and five, while the first crew
   // member is still landing. The tick under way keeps the half already run, so the third send comes
-  // just after tick nine (27 ninetieths of a second), not after tick ten.
+  // just after tick nine (300 ms), not after tick ten.
   const sends = [];
   const four = cloneBoard(st);
   four.slots = [null, null, null, null];

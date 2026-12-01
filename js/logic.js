@@ -27,7 +27,7 @@
 
 export const START_SLOTS = 5; // launch pads, unless the level says otherwise (pads: in levels.js)
 export const FLIGHT = 9;      // ticks from a shot leaving its pad to landing (9 x 1/30 s = 0.3 s)
-export const FAST = 3;        // how much faster the ticks run while there is nothing to send (pace)
+export const FAST = 4;        // how much faster the ticks run while there is nothing to send (pace)
 // Which version of these rules a saved attempt was played under (js/main.js keeps it with the
 // save). Add one whenever a change here makes the same sends end on a different board, so a level
 // left half-played under the old rules starts again instead of coming back wrong.
