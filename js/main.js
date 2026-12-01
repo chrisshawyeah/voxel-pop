@@ -1257,6 +1257,17 @@ $('sound').addEventListener('click', () => {
 // was kept, as the level's name did before 6dec. The rules wait while the page is open (frame()).
 const levelsBox = $('levels');
 const halfPlayed = n => kept.has(n) || !!store.get(ATTEMPT_KEY(n));
+// Chris's other games, a card each under the tiles ("More games"): one line a game. They live on the
+// same site, so a plain link opens one in place, the iPhone app's web view too (the level being
+// played is saved as the page goes, pagehide).
+const MORE_GAMES = [
+  { name: 'Cubby Crew', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' },
+];
+// Each card's spoken name is the words it shows (18nov).
+function renderMoreGames() {
+  $('more-games').innerHTML = MORE_GAMES.map(g => `<li><a class="game" href="${g.href}"><span><b>${g.name}</b> — ${g.line}</span>` +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></li>').join('');
+}
 function renderLevels() {
   const playing = state === 'play' || state === 'jam';
   $('levels-total').textContent = `${bestStars.reduce((a, b) => a + b, 0)} of ${LEVELS.length * 3} stars`;
@@ -1270,6 +1281,7 @@ function renderLevels() {
       `${tag ? `<span class="tag ${n === current ? 'now' : 'kept'}" aria-hidden="true">${tag}</span>` : ''}` +
       `<b>${n + 1}</b><span class="nm">${def.name}</span><span class="stars">${starRow(stars)}</span></button></li>`;
   }).join('');
+  renderMoreGames();
 }
 function openLevels() {
   if (state === 'gone' || levelsBox.open) return;

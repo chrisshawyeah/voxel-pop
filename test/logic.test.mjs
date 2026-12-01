@@ -1112,7 +1112,7 @@ test('every level on one page: the level name opens it, a tile per level with it
   const page = state => {
     const els = {};
     new Function('$', 'LEVELS', 'bestStars', 'kept', 'store', 'current', 'state', `
-      const ATTEMPT_KEY = n => \`crumble-crew.attempt.\${n + 1}\`;
+      const ATTEMPT_KEY = n => \`crumble-crew.attempt.\${n + 1}\`, renderMoreGames = () => {};
       ${mainPart('STAR_SVG')}
       ${mainPart('starRow')}
       ${mainPart('halfPlayed')}
@@ -1166,9 +1166,35 @@ test('a tile starts its level as the arrows do, the one being played goes on, an
   // quarter of a phone 390 px wide, less the gaps: 85 px).
   const css = readFileSync(new URL('../css/game.css', import.meta.url), 'utf8');
   const px = (sel, prop) => [...css.matchAll(new RegExp(`^\\s*${sel.replace(/\./g, '\\.')} \\{([^}]*)\\}`, 'gm'))].map(m => m[1].match(new RegExp(`(?:^|[ ;])${prop}: (\\d+)px`))?.[1]).filter(Boolean).map(Number);
-  for (const [sel, prop] of [['.levels .close', 'width'], ['.levels .close', 'height'], ['.levels .lv', 'min-height'], ['.levels .restart', 'min-height']]) {
+  for (const [sel, prop] of [['.levels .close', 'width'], ['.levels .close', 'height'], ['.levels .lv', 'min-height'], ['.levels .game', 'min-height'], ['.levels .restart', 'min-height']]) {
     const sizes = px(sel, prop);
     assert.ok(sizes.length && sizes.every(v => v >= 44), `${sel} ${prop}: ${sizes.join(', ')} px`);
+  }
+});
+
+test('more games: under the levels, one link per listed game, opened in place and named by the words it shows (6dec)', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<section class="more" aria-labelledby="more-title"><h3 id="more-title">More games<\/h3><ul id="more-games"><\/ul><\/section>/);
+  assert.match(mainSrc, /^  renderMoreGames\(\);$/m, 'drawn with the tiles');
+  // The list as js/main.js keeps it, one line a game.
+  const at = mainSrc.indexOf('const MORE_GAMES = [');
+  assert.ok(at >= 0, 'js/main.js lists the games in MORE_GAMES');
+  const listed = new Function(`return ${mainSrc.slice(at + 'const MORE_GAMES = '.length, mainSrc.indexOf('\n];', at) + 2)}`)();
+  assert.deepEqual(listed[0], { name: 'Cubby Crew', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' });
+  for (const g of listed) assert.equal(new URL(g.href).origin, 'https://chrisshawyeah.github.io', `${g.name} is on the same site, so the iPhone app opens it in place`);
+  // renderMoreGames() from js/main.js, with the games listed now and with one more added.
+  const render = games => {
+    const els = {};
+    new Function('$', 'MORE_GAMES', `${mainPart('renderMoreGames')}\nrenderMoreGames();`)(id => (els[id] ??= { innerHTML: '' }), games);
+    return els['more-games'].innerHTML;
+  };
+  for (const games of [listed, [...listed, { name: 'Another Game', line: 'one line to add it', href: 'https://chrisshawyeah.github.io/another/' }]]) {
+    const links = [...render(games).matchAll(/<li><a ([^>]*)>(.*?)<\/a><\/li>/g)];
+    assert.equal(links.length, games.length, 'one link per listed game');
+    links.forEach(([, attrs, inner], k) => {
+      assert.equal(attrs, `class="game" href="${games[k].href}"`, 'a plain link: no new window, no spoken name but its words');
+      assert.equal(inner.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ''), `${games[k].name} — ${games[k].line}`, 'it says what it shows');
+    });
   }
 });
 

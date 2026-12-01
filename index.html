@@ -84,7 +84,10 @@
       <h2 id="levels-title">Levels <small id="levels-total"></small></h2>
       <button class="close" id="levels-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </header>
-    <ol id="levels-list"></ol>
+    <div class="scroll">
+      <ol id="levels-list"></ol>
+      <section class="more" aria-labelledby="more-title"><h3 id="more-title">More games</h3><ul id="more-games"></ul></section>
+    </div>
     <footer><button class="restart" id="restart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg><span id="restart-words">Restart this level</span></button></footer>
   </div>
 </dialog>

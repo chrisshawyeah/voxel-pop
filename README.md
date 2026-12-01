@@ -88,10 +88,13 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
 - Tapping the level's name opens every level on one page: a tile for each, with its number, name
   and best stars, "Playing" on the level being played and "Half-played" on any other left
   half-played. A tile starts its level the way the arrows do, so a half-played one comes back as it
-  was; the tile of the level being played just closes the page, as do the X and Escape. Restart,
-  under the tiles, starts the level being played again from scratch and forgets what was kept. The
-  rules wait while the page is open. Four tiles a row on a phone, five from 600 px wide; the tiles
-  scroll in a short window, and a level added to `LEVELS` gets its tile.
+  was; the tile of the level being played just closes the page, as do the X and Escape. Under the
+  tiles, "More games" has a card for each of Chris's other games ("Cubby Crew — tidy the room"), a
+  plain link on the same site, so it opens in place, the iPhone app too, with the level being played
+  saved as the page goes; a game is one line in `MORE_GAMES` in `js/main.js`. Restart, at the foot,
+  starts the level being played again from scratch and forgets what was kept. The rules wait while
+  the page is open. Four tiles a row on a phone, five from 600 px wide; the tiles and games scroll in
+  a short window, and a level added to `LEVELS` gets its tile.
 - The bar under the level's name shows how much of the sculpture is gone; it flashes and chimes
   when a colour is cleared.
 - The speaker at the top right turns sound and the buzz on or off; the choice is remembered.
@@ -162,7 +165,7 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | Undo, the undo count, and the attempt kept in storage | `Attempt` in `js/logic.js` (a copy of the board before each send; `save()` and `restore()`); `undo()`, `saveAttempt()`, `savedAttempt()` in `js/main.js`. Change `RULES` in `js/logic.js` when a rules change makes old saves wrong |
 | Ready and covered fronts, asleep crew, the forecast marks and words, press and hold, the progress bar | `showReach()`, `forecastFor()`, `frontEvents()`, `inspect()` and `progress()` in `js/main.js` (`HOLD_MS`; `marksShown()`: levels up to `TEACH_UNTIL` always, the rest until the first hold); the forecast itself, strands and all, is `forecast()` and `fates()` in `js/logic.js`; their look in `css/game.css` |
 | The line preview, the lessons, the star | `preview()`, `teach()` and `showStar()` in `js/main.js` |
-| The page of every level: its tiles, their tags, Restart | `renderLevels()`, `openLevels()` and `pickLevel()` in `js/main.js`, the `#levels` dialog in `index.html`, `.levels` in `css/game.css` |
+| The page of every level: its tiles, their tags, More games, Restart | `renderLevels()`, `openLevels()`, `pickLevel()` and `MORE_GAMES` in `js/main.js`, the `#levels` dialog in `index.html`, `.levels` in `css/game.css` |
 | When a new version loads | `checkForUpdate()`, `loadNewBuildWhenFree()` and `reloadAt()` in `js/main.js` (`FRESH` lists every file that must come through first) |
 | The look of the crew, pads, top bar and short-window layout | `css/game.css` |
 | Sounds | `js/audio.js` (every sound is made in code). Ordinary pops are soft and at most about 9 a second (`POP_GAP`); the bright rising notes are for a crew member finishing, a colour cleared and a win. |
