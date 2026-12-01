@@ -10,6 +10,7 @@ import { Fx } from './fx.js';
 import { Sound, Buzz } from './audio.js';
 import { LEVELS, buildLevel, levelPrint, levelShape } from './levels.js';
 import * as R from './logic.js';
+import * as V from './view.js';
 
 const $ = id => document.getElementById(id);
 const SAVE_KEY = 'crumble-crew.level';             // the level being played, 0 to 19
@@ -72,7 +73,7 @@ if (Number.isNaN(current)) current = 0;
 // (onSend()), so no cube goes before it can be seen.
 let stage = {
   shown: 0, load(...a) { this.loaded = a; }, setView(...v) { this.view = v; },
-  update() {}, resize() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {},
+  update() {}, resize() {}, measure() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {}, renderer: null,
 };
 let stageReady = false;
 function loadStage() {
@@ -386,7 +387,14 @@ function closePreview() {
   if (had) $('queues').children[ci]?.querySelector('.s2')?.focus({ preventScroll: true });
 }
 
+// Where each pad is on the page, read once a frame at most: a shot leaving read it after the counts and
+// recoils of the shots before it had changed the page, which made the browser lay the page out again
+// for every shot (up to five a tick).
+let padRects = null;
+const padRect = i => (padRects || (padRects = padEls.map(p => p.getBoundingClientRect())))[i];
+
 function renderPads() {
+  padRects = null;
   const box = $('pads');
   box.innerHTML = '';
   padEls = st.slots.map(() => {
@@ -515,22 +523,34 @@ const fcWords = f => (!f ? 'no free pad' : `${fcHead(f)}, ${IF_NONE}`);
 
 // The fronts' names for a screen reader, with what sending each would do. Once the marks are off
 // they are brought up to date at most twice a second (and at once after a send or undo or on
-// focus), so the forecasts run on demand, not on every tick.
-let labelAt = '', labelMs = 0;
+// focus), so the forecasts run on demand, not on every tick; and then one front a frame, so the
+// forecasts behind them never pile into one frame (7dec: every half second a frame worked out a
+// forecast for every line at once, a stutter on a big sculpture while shots flew).
+let labelAt = '', labelMs = 0, labelNext = -1; // labelNext: the front to bring up to date next, -1 when none waits
 function labelFronts(now = false) {
   const t = performance.now();
-  if (!now && (labelAt === fcStamp() || (!marksShown() && t - labelMs < 500))) return;
-  labelAt = fcStamp(); labelMs = t;
-  fronts.forEach((el, ci) => {
-    const s = st.columns[ci]?.[0];
-    if (!el || !s) return;
-    const ready = st.exposed[s.color].size > 0;
-    const f = forecastFor(ci);
-    // The name starts with what the front shows, its number and the mark's words while the marks show,
-    // so a player who speaks to the screen can say it (18nov).
-    const shown = [s.hidden ? '?' : s.count, marksShown() && f ? markText(f) : ''].filter(Boolean).join(' ');
-    el.parentNode.setAttribute('aria-label', `${shown}: send ${crewName(s)}, ${ready ? 'ready' : 'covered, other cubes hide its colour'}, ${fcWords(f)}`);
-  });
+  if (now || marksShown()) {
+    if (!now && labelAt === fcStamp()) return;
+    labelAt = fcStamp(); labelMs = t; labelNext = -1;
+    fronts.forEach((el, ci) => labelFront(el, ci));
+    return;
+  }
+  if (labelNext < 0) {
+    if (labelAt === fcStamp() || t - labelMs < 500) return;
+    labelAt = fcStamp(); labelMs = t; labelNext = 0;
+  }
+  labelFront(fronts[labelNext], labelNext);
+  if (++labelNext >= fronts.length) labelNext = -1;
+}
+function labelFront(el, ci) {
+  const s = st.columns[ci]?.[0];
+  if (!el || !s) return;
+  const ready = st.exposed[s.color].size > 0;
+  const f = forecastFor(ci);
+  // The name starts with what the front shows, its number and the mark's words while the marks show,
+  // so a player who speaks to the screen can say it (18nov).
+  const shown = [s.hidden ? '?' : s.count, marksShown() && f ? markText(f) : ''].filter(Boolean).join(' ');
+  el.parentNode.setAttribute('aria-label', `${shown}: send ${crewName(s)}, ${ready ? 'ready' : 'covered, other cubes hide its colour'}, ${fcWords(f)}`);
 }
 
 // The words of the mark under a front: none for the tick, else "strands" or "parks 12".
@@ -614,7 +634,9 @@ function inspect(ci, hold = false) {
 function learnHold() {
   if (taught & HOLD) return;
   learn(HOLD);
-  if (st) { showReach(); teach(); }
+  // The marks go, and their words with them from the fronts' spoken names: the board is the same,
+  // so labelFronts() on its own would take the names for up to date and keep the words.
+  if (st) { showReach(); labelFronts(true); teach(); }
 }
 
 // A front: a tap, a click, Enter or Space sends it at once. A touch held HOLD_MS shows its
@@ -767,10 +789,15 @@ function tick(dt) {
     speed = R.pace(st, pressed.size > 0);
     const need = (FIRE_GAP - clock) / speed; // real seconds until the next tick
     if (left < need) { clock += left * speed; break; }
+    viewBeforeTick();
+    // The camera is about to swing round for crew who wait: the screen glides there first and this
+    // tick waits for it, so the cube the swing is for shows when its shot leaves (js/view.js).
+    if (V.swingFirst(look, st)) { clock = FIRE_GAP; break; }
     left -= need; clock = 0;
     const landing = st.slots.some(s => s && s.land > 0);
-    viewBeforeTick();
+    const was = V.viewOf(st);
     const { landed, shots, gone } = R.tickGame(st);
+    V.afterTick(look, was, st);
     for (const shot of shots) launch(shot);
     if (landed.length) afterHit(landed, gone);
     // What a send would do changes when a shot leaves or lands or a crew member lands (and, while
@@ -790,7 +817,7 @@ function tick(dt) {
 // the rules' clock says, so the dot reaches the cube on the tick the rules land it. Its cube starts
 // to flash just before.
 function shotFor(f) {
-  const r = padEls[f.slot].getBoundingClientRect();
+  const r = padRect(f.slot);
   const b = st, g = gen;
   fx.shoot(r.left + r.width / 2, r.top + 6, st.palette[f.color], () => stage.screen(f.cell),
     () => (g !== gen ? 1 : (b.tick + clock / FIRE_GAP - f.from) / (f.at - f.from)),
@@ -984,11 +1011,15 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); // the first frame's time can come before the script's
   last = now;
+  // Where things are on the page, read before this frame changes anything (one layout, not one a shot).
+  padRects = null;
+  stage.measure();
   const wall = Date.now();
   // The frames stopped that long: the page was away. A touch since the last frame came after it
   // (one handled before this frame, or after the page showed and said so first).
   if (wall - lastWall >= AWAY_MS) reopened(lastWall);
   lastWall = wall;
+  if (!levelsBox.open) V.handFrame(look, dt, att, state === 'play'); // a flick turns on before the ticks, so they look from where it is drawn
   if (state === 'play' && stageReady && !levelsBox.open) tick(dt); // the rules wait while every level shows
   if (!levelsBox.open) { // and the page covers the whole game, so nothing under it moves or is drawn
     showView(dt);
@@ -1036,7 +1067,7 @@ function say(text, ms) {
 // for a level boundary as before.
 // (vendor/RoundedBoxGeometry.js is no longer used but stays in place: older versions still fetch it
 // here before they load a new one.)
-const FRESH = ['css/game.css', 'js/main.js', 'js/render.js', 'js/fx.js', 'js/audio.js', 'js/levels.js', 'js/logic.js', 'js/models.js',
+const FRESH = ['css/game.css', 'js/main.js', 'js/view.js', 'js/report.js', 'js/render.js', 'js/fx.js', 'js/audio.js', 'js/levels.js', 'js/logic.js', 'js/models.js',
   'vendor/three.module.js', 'vendor/three.core.js'];
 let checking = 0; // when the check out now started (Date.now), 0 when none is
 // The version the page last reloaded to load, and when: "abc1234@1762850000000".
@@ -1125,7 +1156,7 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkForUpdate(); })
 
 // ---------- the view: the player turns and tilts the sculpture ----------
 // The crew hit only what the camera sees, so the view is part of the board (st.yaw, st.pitch and
-// st.spin in js/logic.js) and the screen draws the board's view, smoothed between ticks. A finger
+// st.spin in js/logic.js) and the screen draws the board's view as the rules turn it (js/view.js). A finger
 // or a mouse on the sculpture takes the view: sideways turns the sculpture, up and down tilts the
 // camera, and before every tick while it is held the board takes the view the player sees
 // (att.view, kept in the attempt, so a saved attempt plays back to the same cubes). Let go, a
@@ -1136,36 +1167,17 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkForUpdate(); })
 // nearest the front, so turning the sculpture is how the player aims them. (A lens above the thumb
 // that aimed them at the point under the finger came on 27nov and went on 1dec: it got in the way.
 // The rules still read a finger's aim in an attempt saved in between, R.setAim, so it plays back.)
-const TURN_PX = 0.011;  // radians of turn per pixel dragged sideways
-const TILT_PX = 0.007;  // radians of tilt per pixel dragged up or down
-const FLING = 2.4;      // the fastest turn a flick leaves, radians a second
-const REST = 0.9;       // seconds the sculpture stays still after a drag before turning on its own
-const YAW_FOLLOW = 8;   // turning steps (0.7 degrees) the hand moves before the board takes the new view
-const look = { yaw: R.yawRad(R.START_YAW), pitch: R.pitchRad(R.START_PITCH), hand: 'auto', vy: 0, vp: 0, rest: 0 };
-const wrapPi = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
-const tilted = p => Math.max(R.PITCH_MIN, Math.min(R.PITCH_MAX, p));
+const look = V.newLook(); // the view on the screen and who has it (js/view.js)
 
-// Before each tick: while the player has the sculpture (dragging, a flick, the rest after it), the
-// board takes their view, as far as the rules can tell (the sculpture's turning step, the camera's height,
-// standing still); after the rest the sculpture's own turn comes back one step every other tick.
-function viewBeforeTick() {
-  if (look.hand === 'auto') return;
-  if (look.hand === 'ramp') {
-    if (st.spin >= R.TURN) { look.hand = 'auto'; return; }
-    if (st.tick % 2 === 0) att.view(st.yaw, st.pitch, st.spin + 1);
-    return;
-  }
-  // Held, the rules look from exactly where the sculpture stands, so the board follows the hand to
-  // within YAW_FOLLOW steps (under a degree), not every step, to keep the saved views few.
-  const y = R.yawUnits(look.yaw), p = R.pitchUnits(look.pitch);
-  const dy = Math.abs(((y - st.yaw + R.YAW_STEPS / 2) % R.YAW_STEPS + R.YAW_STEPS) % R.YAW_STEPS - R.YAW_STEPS / 2);
-  if (st.spin || p !== st.pitch || dy >= YAW_FOLLOW || st.aimAt) att.view(y, p, 0);
-}
+// Before each tick: while the player has the sculpture, the board takes their view (and drops any
+// aim an old attempt left); after the rest the sculpture's own turn comes back (V.beforeTick).
+const viewBeforeTick = () => V.beforeTick(look, att, null);
 
 // The board takes exactly the view on the screen (an undo's board is from before the send).
 function keepView() {
   if (look.hand === 'ramp') look.hand = 'auto';
   att.view(R.yawUnits(look.yaw), R.pitchUnits(look.pitch), look.hand === 'auto' ? R.TURN : 0);
+  look.gy = look.gp = 0; look.to = null;
 }
 
 // A level's start, or a level coming back: the screen shows the board's view as it is. A board
@@ -1174,35 +1186,14 @@ function keepView() {
 // attempt keeps that (att.view), so it plays back the same.
 function lookAtBoard() {
   if (st.aimAt) att.view(st.yaw, st.pitch, st.spin);
-  look.yaw = R.yawRad(st.yaw); look.pitch = R.pitchRad(st.pitch);
+  V.settleOn(look, st);
   if (look.hand !== 'drag') look.hand = st.spin < R.TURN ? 'ramp' : 'auto';
 }
 
+// After the ticks: the screen shows the board's own view, as far as it has turned between two ticks,
+// or the player's (V.boardFrame).
 function showView(dt) {
-  if (look.hand === 'fling') {
-    look.yaw += look.vy * dt;
-    look.pitch = tilted(look.pitch + look.vp * dt);
-    const k = Math.pow(0.03, dt);
-    look.vy *= k; look.vp *= k;
-    if (Math.abs(look.vy) < 0.04 && Math.abs(look.vp) < 0.04) { look.hand = 'rest'; look.rest = REST; }
-  } else if (look.hand === 'rest') {
-    look.rest -= dt;
-    if (look.rest <= 0) {
-      if (state === 'play') { att.view(R.yawUnits(look.yaw), R.pitchUnits(look.pitch), 0); look.hand = 'ramp'; }
-      else look.hand = 'auto';
-    }
-  } else if (look.hand !== 'drag') {
-    if (state === 'play' && st) {
-      // Where the rules' sculpture has turned to between two ticks; any gap to it closes in about 0.2 s.
-      const wantY = R.yawRad(st.yaw + (st.hold > 0 ? 0 : st.spin) * (clock / FIRE_GAP)), wantP = R.pitchRad(st.pitch);
-      const k = Math.exp(-dt * 12);
-      look.yaw = wantY + wrapPi(look.yaw - wantY) * k;
-      look.pitch = wantP + (look.pitch - wantP) * k;
-    } else {
-      if (look.hand === 'ramp') look.hand = 'auto';
-      look.yaw += (R.yawRad(R.TURN) / FIRE_GAP) * dt;
-    }
-  }
+  V.boardFrame(look, dt, st, state === 'play' && !!st, clock / FIRE_GAP, FIRE_GAP);
   stage.setView(look.yaw, look.pitch);
 }
 
@@ -1216,7 +1207,7 @@ function showView(dt) {
     dragged = 0;
     lastX = e.clientX; lastY = e.clientY; lastT = e.timeStamp; vy = vp = 0;
     cv.setPointerCapture(e.pointerId);
-    look.hand = 'drag'; look.vy = look.vp = 0;
+    V.grab(look);
   });
   // The speed is distance over time, smoothed over about 60 ms, so it does not depend on how often
   // the screen reports the finger.
@@ -1224,26 +1215,22 @@ function showView(dt) {
     if (e.pointerId !== finger) return;
     const dx = e.clientX - lastX, dy = e.clientY - lastY, ms = e.timeStamp - lastT;
     const p0 = look.pitch;
-    look.yaw += dx * TURN_PX;
-    look.pitch = tilted(look.pitch + dy * TILT_PX);
+    V.drag(look, dx, dy);
     if (ms > 0) {
       const k = Math.min(1, ms / 60);
-      vy += ((dx * TURN_PX) / (ms / 1000) - vy) * k;
+      vy += ((dx * V.TURN_PX) / (ms / 1000) - vy) * k;
       vp += ((look.pitch - p0) / (ms / 1000) - vp) * k;
     }
     dragged += Math.abs(dx) + Math.abs(dy);
     lastX = e.clientX; lastY = e.clientY; lastT = e.timeStamp;
   });
-  // Let go: a finger still moving leaves it turning (at most FLING); one that stopped first leaves
+  // Let go: a finger still moving leaves it turning (at most V.FLING); one that stopped first leaves
   // it still.
   const end = e => {
     if (e.pointerId !== finger) return;
     finger = null;
     const still = e.timeStamp - lastT > 90;
-    look.vy = still ? 0 : Math.max(-FLING, Math.min(FLING, vy));
-    look.vp = still ? 0 : Math.max(-FLING / 2, Math.min(FLING / 2, vp));
-    look.hand = Math.abs(look.vy) > 0.04 || Math.abs(look.vp) > 0.04 ? 'fling' : 'rest';
-    look.rest = REST;
+    V.letGo(look, still ? 0 : vy, still ? 0 : vp);
   };
   cv.addEventListener('pointerup', end);
   cv.addEventListener('pointercancel', end);
@@ -1362,6 +1349,16 @@ window.crumble = {
   get sends() { return att.sends.length; }, get undos() { return att.undos; },
   get clean() { return !!(cleanMask & bit(current)); }, get stars() { return bestStars[current]; }, get speed() { return speed; },
   get drawn() { return { shots: fx.shots.length, cubes: stage.shown }; },
+  // What the page holds on to, for the long-play check (tools/soak.mjs): levels kept, undo copies,
+  // effects alive, and three.js's own counts.
+  get held() {
+    const gl = stage.renderer?.info;
+    return {
+      kept: kept.size, before: att.before.length, views: att.views.length, leavers: leavers.size, forecasts: fcKinds.size, fates: fates.size,
+      fx: { shots: fx.shots.length, rings: fx.rings.length, confetti: fx.confetti.length, flashes: fx.flashAt.size },
+      gl: gl && { geometries: gl.memory.geometries, textures: gl.memory.textures, programs: gl.programs?.length ?? 0, calls: gl.render.calls, triangles: gl.render.triangles },
+    };
+  },
   get view() { return { yaw: st.yaw, pitch: st.pitch, spin: st.spin, hand: look.hand, shown: [look.yaw, look.pitch] }; },
   snapshot,
   start: n => start(n, true), send: onSend, undo, checkForUpdate,

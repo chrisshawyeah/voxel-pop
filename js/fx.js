@@ -21,6 +21,7 @@ export class Fx {
     this.w = window.innerWidth; this.h = window.innerHeight;
     this.canvas.width = Math.round(this.w * dpr);
     this.canvas.height = Math.round(this.h * dpr);
+    this.drew = true;
   }
 
   // A shot from (x, y) to wherever target() says its cube is now. It keeps the rules' clock:
@@ -61,6 +62,11 @@ export class Fx {
 
   update(dt) {
     const g = this.g;
+    // Nothing drawn last frame and nothing to draw: the canvas is left alone, so the browser has no
+    // full-screen layer to clear and send to the screen again (most frames have no shot or confetti).
+    const any = this.rings.length || this.shots.length || this.confetti.length;
+    if (!any && !this.drew) return;
+    this.drew = any;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, this.w, this.h);
     g.lineCap = 'round'; g.lineJoin = 'round';
@@ -86,8 +92,12 @@ export class Fx {
       const s = this.shots[k];
       const p = s.progress();
       if (p >= 1) { this.shots.splice(k, 1); continue; }
-      if (p >= NEAR && s.near) { s.near(); s.near = null; }
+      // No cube on the screen yet: a game kept with shots in the air comes back before the 3D stage
+      // has arrived (js/main.js). The shot waits for it, and so does its cube's glow; reading the
+      // missing point threw before the next frame was asked for, and the game stopped for good.
       const end = s.target();
+      if (!end) continue;
+      if (p >= NEAR && s.near) { s.near(); s.near = null; }
       const t = Math.max(0, p);
       const mx = (s.x0 + end.x) / 2 + s.bend, my = Math.min(s.y0, end.y) - 40;
       const x = (1 - t) * (1 - t) * s.x0 + 2 * (1 - t) * t * mx + t * t * end.x;

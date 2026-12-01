@@ -3,6 +3,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+  // Errors from the very first moment are kept for js/report.js, which tells GlitchTip about them; it
+  // loads only once the page has, so it never holds up the first screen (5dec).
+  window.__errs = [];
+  addEventListener('error', function (e) { if (__errs.length < 8) __errs.push([e.error || { message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno }, 'onerror']); });
+  addEventListener('unhandledrejection', function (e) { if (__errs.length < 8) __errs.push([e.reason, 'onunhandledrejection']); });
+  addEventListener('load', function () { setTimeout(function () { import('./js/report.js').catch(function () {}); }, 0); });
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="build" content="dev">
 <meta name="theme-color" content="#a9d6ff">
@@ -25,6 +33,7 @@
 <link rel="modulepreload" href="js/levels.js">
 <link rel="modulepreload" href="js/logic.js">
 <link rel="modulepreload" href="js/models.js">
+<link rel="modulepreload" href="js/view.js">
 </head>
 <body>
 <div id="app">

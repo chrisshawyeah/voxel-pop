@@ -1077,7 +1077,8 @@ test('no lens: a finger on the sculpture turns it and aims nobody, so the crew h
   // aimed low: held, the board takes the view on the screen with no aim, and the crew hit the front
   // cube again.
   const R = await import('../js/logic.js');
-  const page = new Function('R', 'att', 'look', `
+  const V = await import('../js/view.js');
+  const page = new Function('R', 'att', 'look', 'V', `
     const YAW_FOLLOW = 8, st = att.board;
     ${mainPart('viewBeforeTick')}
     ${mainPart('keepView')}
@@ -1089,8 +1090,8 @@ test('no lens: a finger on the sculpture turns it and aims nobody, so the crew h
   const a = new Attempt(st);
   assert.ok(a.view(0, START_PITCH, 0, [0, -40 * AIM_UNIT]));
   assert.notEqual(target(st, 0), front, 'aimed low by an older save');
-  const look = { yaw: 0, pitch: pitchRad(START_PITCH), hand: 'drag' };
-  const { viewBeforeTick, keepView } = page(R, a, look);
+  const look = Object.assign(V.newLook(), { yaw: 0, pitch: pitchRad(START_PITCH), hand: 'drag' });
+  const { viewBeforeTick, keepView } = page(R, a, look, V);
   advance(st, 1); viewBeforeTick();
   assert.equal(st.aimAt, null, 'held, the board takes the view with no aim');
   assert.equal(target(st, 0), front, 'and the crew hit the front cube again');
@@ -1113,13 +1114,14 @@ test('a level coming back from a save with a finger\'s aim (27nov to 1dec) takes
   for (let t = 0; t < 31; t++) tickGame(old.board);
   const a = Attempt.restore(L.board, JSON.parse(JSON.stringify(old.save())));
   assert.ok(a && a.board.aimAt && a.board.tick % 2 === 1, 'the save comes back aimed, on an odd tick');
-  const look = { yaw: 0, pitch: 0, hand: 'auto' };
-  const { lookAtBoard, viewBeforeTick } = new Function('R', 'att', 'look', `
+  const V = await import('../js/view.js');
+  const look = Object.assign(V.newLook(), { yaw: 0, pitch: 0, hand: 'auto' });
+  const { lookAtBoard, viewBeforeTick } = new Function('R', 'att', 'look', 'V', `
     const YAW_FOLLOW = 8, st = att.board;
     ${mainPart('lookAtBoard')}
     ${mainPart('viewBeforeTick')}
     return { lookAtBoard, viewBeforeTick };
-  `)(R, a, look);
+  `)(R, a, look, V);
   lookAtBoard(); viewBeforeTick();
   assert.equal(look.hand, 'ramp');
   assert.equal(a.board.aimAt, null, 'no aim on the first tick');
@@ -1300,7 +1302,8 @@ test('under every level nothing moves or is drawn, and no confetti piles up behi
     const AWAY_MS = 1e9, stageReady = true, reopened = () => {}, requestAnimationFrame = () => {};
     const levelsBox = { get open() { return env.open; } };
     const tick = () => env.done.push('tick'), showView = () => env.done.push('view');
-    const stage = { update: () => env.done.push('stage') }, fx = { update: () => env.done.push('fx') };
+    const stage = { update: () => env.done.push('stage'), measure() {} }, fx = { update: () => env.done.push('fx') };
+    let padRects = null; const look = {}, att = {}, V = { handFrame: () => {} };
     ${mainPart('frame')}
     return frame;
   `)(env);
@@ -1347,6 +1350,103 @@ test('more games: under the levels, one link per listed game, opened in place an
       assert.equal(inner.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ''), `${games[k].name} — ${games[k].line}`, 'it says what it shows');
     });
   }
+});
+
+test('a shot whose cube is not on the screen yet waits for it, and the frames go on', async () => {
+  // A game kept with shots in the air comes back before the 3D stage has arrived (js/main.js), and
+  // the stand-in stage has no point on the screen for any cube. Reading one threw before the next
+  // frame was asked for, and the game never moved again.
+  const { Fx } = await import('../js/fx.js');
+  globalThis.window = { devicePixelRatio: 1, innerWidth: 400, innerHeight: 800 };
+  try {
+    const g = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => {}) });
+    const fx = new Fx({ getContext: () => g });
+    let point = null, glowed = 0;
+    fx.shoot(10, 700, '#ff4b5c', () => point, () => 0.8, () => glowed++);
+    assert.doesNotThrow(() => fx.update(1 / 60), 'no point to fly to yet');
+    assert.equal(glowed, 0, 'its cube glows when the stage can show it');
+    point = { x: 200, y: 300 };
+    fx.update(1 / 60);
+    assert.equal(glowed, 1, 'and does once the stage has come');
+    assert.equal(fx.shots.length, 1, 'the shot still flies');
+  } finally { delete globalThis.window; }
+});
+
+test('the fronts\' spoken names lose the marks\' words when the hold lesson takes the marks away', () => {
+  // labelFronts() and learnHold() from js/main.js, on a stand-in for the page. From level 4 the marks
+  // under the fronts ("parks 12") show until the player has held a front once, and the names a
+  // screen reader speaks start with what the fronts show. Holding a front while the board is still
+  // takes the marks away, and their words must go from the names too.
+  const page = new Function('env', `
+    const HOLD = 8, TEACH_UNTIL = 2, current = 5;
+    let taught = 0, rev = 0, labelAt = '', labelMs = 0, labelNext = -1;
+    const st = { columns: [[{ color: 0, count: 5 }]], exposed: [new Set([1])], flying: [], tick: 0 };
+    const fronts = [{ parentNode: { setAttribute: (k, v) => { env[k] = v; } } }];
+    const names = () => ['red'];
+    const forecastFor = () => ({ finishes: false, left: 12, strands: [] });
+    const learn = what => { taught |= what; };
+    const showReach = () => labelFronts();
+    const teach = () => {};
+    ${['marksShown', 'fcStamp', 'IF_NONE', 'cleanSend', 'fcHead', 'fcWords', 'markText', 'crewName', 'labelFronts', 'labelFront', 'learnHold'].map(mainPart).join('\n')}
+    return { labelFronts, learnHold };
+  `);
+  const env = {}, { labelFronts, learnHold } = page(env);
+  labelFronts(true);
+  assert.match(env['aria-label'], /^5 parks 12: send red 5,/, 'the name says the mark under the front');
+  learnHold();
+  assert.match(env['aria-label'], /^5: send red 5,/, 'and not once the mark has gone');
+});
+
+// js/render.js as the page loads it, with 'three' where the page's import map finds it (index.html),
+// and that three.js.
+async function renderModule() {
+  const dir = mkdtempSync(join(tmpdir(), 'crumble-crew-'));
+  try {
+    cpSync(fileURLToPath(new URL('../js', import.meta.url)), dir, { recursive: true });
+    const three = new URL('../vendor/three.module.js', import.meta.url).href;
+    const file = join(dir, 'render.js'), text = readFileSync(file, 'utf8'), changed = text.replace("from 'three'", `from '${three}'`);
+    assert.notEqual(changed, text, 'js/render.js imports three');
+    writeFileSync(file, changed);
+    return { ...(await import(pathToFileURL(file).href)), THREE: await import(three) };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('chips an undo clears leave the screen even when a shot lands before the next frame is drawn', async () => {
+  // js/render.js sends the graphics card only the chips that changed. An undo or a new level clears
+  // every chip at once (clearChips()); a shot can land in the next frame's tick, before that frame
+  // is drawn, and throw chips of its own, and the cleared ones must still go, or they hang in the air.
+  const { Stage, THREE } = await renderModule();
+  const chips = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 1400);
+  const m = chips.instanceMatrix;
+  // What three.js sends of the matrices as it draws (WebGLAttributes in vendor/three.module.js): all
+  // of them the first time and when no range was added, else only the ranges added.
+  const card = new Float32Array(m.array.length);
+  let sent = -1;
+  const draw = () => {
+    if (m.version === sent) return;
+    if (sent < 0 || !m.updateRanges.length) card.set(m.array);
+    else for (const r of m.updateRanges) card.set(m.array.subarray(r.start, r.start + r.count), r.start);
+    m.clearUpdateRanges(); sent = m.version;
+  };
+  const s = Object.assign(Object.create(Stage.prototype), {
+    chips, chipNext: 0, chipSpan: 0, puffs: [], rings: [], yaw: 0, pitch: 0.39, wob: 0, wobV: 0, drop: null,
+    mesh: null, flashes: new Map(), pops: [], size: null, lens: null, spin: new THREE.Group(), sculpt: new THREE.Group(),
+    renderer: { render: draw },
+    chipState: Array.from({ length: 1400 }, () => ({ life: 0, max: 1, size: 1, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3() })),
+  });
+  const stale = () => {
+    let n = 0;
+    for (let k = 0; k < 1400; k++) if (card.subarray(k * 16, k * 16 + 16).some((v, q) => v !== m.array[k * 16 + q])) n++;
+    return n;
+  };
+  const red = new THREE.Color('#ff4b5c'), at = new THREE.Vector3(1, 2, 0);
+  s.burst(at, red, 5);
+  s.update(1 / 60);
+  assert.equal(stale(), 0, 'the chips in the air are on the card');
+  s.clearChips(); // an undo
+  s.burst(at, red, 5); // a shot landing in the next frame's tick
+  s.update(1 / 60);
+  assert.equal(stale(), 0, 'the cleared chips went from the card as the new ones came');
 });
 
 test('the forecast in words wraps to fit a phone, under a short condition', () => {
