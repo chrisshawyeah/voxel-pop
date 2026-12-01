@@ -321,9 +321,9 @@ export const journeys = [
   },
   {
     name: "02-levels",
-    description: "The arrows move between levels and the name restarts one, whole.",
+    description: "The arrows move between levels; the name opens every level on one page, where Restart starts one again, whole, and a tile starts any other.",
     tag: "Pick a level",
-    intro: "Maya skips ahead with the arrows, then restarts the level she lands on.",
+    intro: "Maya skips ahead with the arrows, restarts the level she lands on, then picks another from the page of every level.",
     steps: [
       { goto: "/voxel-pop/?level=3", caption: "Level 3" },
       { click: "#next", caption: "Next level" },
@@ -418,7 +418,8 @@ export const journeys = [
           if (back.sends !== was.sends - 1 || back.undos !== was.undos + 1) throw new Error(`after a reload, undo left ${back.sends} sends and ${back.undos} undos (was ${was.sends} and ${was.undos})`);
         },
       },
-      { click: "#again", caption: "Start it again" },
+      { click: "#again", caption: "Every level" },
+      { click: "#restart", caption: "Start it again" },
       { expect: "Level 2", caption: "Still level 2" },
       { caption: "Fresh level", run: async (ctx: any) => { await whole(ctx.page, 1, ctx.state.crew as number); } },
       {
@@ -440,11 +441,28 @@ export const journeys = [
           }
         },
       },
+      { click: "#again", caption: "Every level", highlight: true },
+      {
+        caption: "Every level on one page",
+        run: async (ctx: any) => {
+          const p = await ctx.page.evaluate(() => {
+            const tiles = Array.from(document.querySelectorAll("#levels-list .lv")) as HTMLElement[];
+            const small = tiles.filter(t => { const r = t.getBoundingClientRect(); return r.width < 44 || r.height < 44; });
+            return { open: (document.getElementById("levels") as HTMLDialogElement).open, tiles: tiles.length, small: small.length, current: document.querySelector("#levels-list .lv[aria-current]")?.getAttribute("data-n") };
+          });
+          if (!p.open) throw new Error("tapping the level's name did not open the page of every level");
+          if (p.tiles < 20) throw new Error(`the page shows ${p.tiles} levels`);
+          if (p.small) throw new Error(`${p.small} level tiles are under 44 px`);
+          if (p.current !== "1") throw new Error(`the page marks level ${Number(p.current) + 1} as the one being played, not level 2`);
+        },
+      },
+      { click: '#levels-list .lv[data-n="4"]', caption: "Level 5 from the page" },
+      { expect: "Level 5", caption: "Level 5" },
     ],
   },
   {
     name: "03-out-of-room",
-    description: "Fill every pad with crew whose colour is buried; a tap undoes the last send, the undo button the one before, and the name restarts the level, whole.",
+    description: "Fill every pad with crew whose colour is buried; a tap undoes the last send, the undo button the one before, and Restart on the page of every level starts it again, whole.",
     tag: "Out of room",
     intro: "Maya sends up crew whose colours are still buried, runs out of room, and takes back her sends.",
     steps: [
@@ -508,7 +526,8 @@ export const journeys = [
           same(await where(ctx.page), before[before.length - 2], "after the undo button");
         },
       },
-      { click: "#again", caption: "Start it again" },
+      { click: "#again", caption: "Every level" },
+      { click: "#restart", caption: "Start it again" },
       { caption: "The level starts over", run: async (ctx: any) => { await whole(ctx.page, ctx.state.level as number, ctx.state.crew as number); } },
       {
         caption: "Undo while shots fly",

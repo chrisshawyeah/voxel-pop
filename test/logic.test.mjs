@@ -189,7 +189,7 @@ test('one targeting rule: the cube nearest the front, so turning the sculpture a
   assert.deepEqual(a.cells, b.cells);
 });
 
-test('a finger aims: the crew hit the cube of their colour nearest the point under it', () => {
+test('an aim on the board (a finger, in attempts saved with the lens): the crew hit the cube of their colour nearest it', () => {
   const m = solid(5);
   const st = makeBoard(m);
   setView(st, 0, START_PITCH, 0);
@@ -226,7 +226,7 @@ test('a finger aims: the crew hit the cube of their colour nearest the point und
   assert.equal(setAim(st, [1e9, 0]), false, 'and not off in the distance');
 });
 
-test('an aim is kept with the attempt: played back, the same cubes go', () => {
+test('an attempt saved with the aims of a finger (27nov to 1dec) still plays back: the same cubes go', () => {
   const L = buildLevel(8);
   const a = new Attempt(cloneBoard(L.board));
   const aims = [[0, 0], [30, -10], [-25, 20], null];
@@ -963,7 +963,8 @@ test('the hasty greedy player loses what the waiting one wins, but only when it 
   for (let k = 0; k < 50; k++) assert.equal(greedy(st, g), true, 'waiting always wins');
 });
 
-test('the speed-up: 3x only while nothing can be sent, 1x while a crew member lands or a finger is down', () => {
+test('the speed-up: 4x only while nothing can be sent, 1x while a crew member lands or a finger is down', () => {
+  assert.equal(FAST, 4, 'every pad full or every line empty: four times as fast (1dec)');
   const st = makeBoard(stack(1, 1, 1));
   st.slots = [null, null];
   st.columns = [[crew(0, 0, 1), crew(1, 0, 1)], [crew(2, 0, 1)]];
@@ -986,7 +987,7 @@ test('the speed-up: 3x only while nothing can be sent, 1x while a crew member la
 test('the timed test players keep the game\'s clock', () => {
   // Sixty red cubes in one stack, three red crew of 20 in one line, three pads, a tap every 600 ms.
   // The first goes at tick 0. With a pad free and crew in the line the board runs at 1x however
-  // long the player waits, so the next tap's 600 ms are 18 ticks; once the line is empty, 3x.
+  // long the player waits, so the next tap's 600 ms are 18 ticks; once the line is empty, FAST (4x).
   const st = makeBoard({ sx: 1, sy: 60, sz: 1, cells: new Uint8Array(60).fill(1), palette: ['#f00'] });
   st.slots = [null, null, null];
   st.columns = [[crew(0, 0, 20), crew(1, 0, 20), crew(2, 0, 20)]];
@@ -994,12 +995,24 @@ test('the timed test players keep the game\'s clock', () => {
   const r = onClock(st, 600, b => { if (!b.columns[0].length) return -1; at.push(b.tick); return 0; });
   assert.equal(r.win, true);
   assert.deepEqual(at, [0, 18, 36]);
-  assert.ok(r.seconds < r.ticks / 30 && r.seconds > r.ticks / 90, `${r.ticks} ticks in ${r.seconds} s: some at 3x, not all`);
+  assert.ok(r.seconds < r.ticks / 30 && r.seconds > r.ticks / (30 * FAST), `${r.ticks} ticks in ${r.seconds} s: some at ${FAST}x, not all`);
+  // Exactly: the last send at tick 36 (1.2 s), then the ticks after it at 1x until its crew member
+  // has landed and every pad is taken or the line is empty, and FAST times as fast from then on.
+  // The same sends timed by hand: each tick takes 1/30 s, or 1/(30 x FAST) s when pace() says so.
+  const fast = cloneBoard(st);
+  let t = 0;
+  for (let k = 0; !isWon(fast);) {
+    if (k < 3 && fast.tick === 18 * k) { deploy(fast, 0, LAND); k++; continue; }
+    t += 1 / (30 * pace(fast));
+    tickGame(fast);
+  }
+  assert.equal(fast.tick, r.ticks);
+  assert.ok(Math.abs(t - r.seconds) < 1e-9, `the clock by hand says ${t} s, the players' ${r.seconds} s`);
   assert.equal(firingTime(st, [0, 0, 0]), onClock(st, 0, b => (b.columns[0].length ? 0 : -1)).seconds, 'firingTime is the same clock');
   // 150 ms apart (the hasty players) is 4.5 ticks. A tap lands at its real time, between ticks when
   // that is when it falls: the second send goes between ticks four and five, while the first crew
   // member is still landing. The tick under way keeps the half already run, so the third send comes
-  // just after tick nine (27 ninetieths of a second), not after tick ten.
+  // just after tick nine (300 ms), not after tick ten.
   const sends = [];
   const four = cloneBoard(st);
   four.slots = [null, null, null, null];
@@ -1054,8 +1067,289 @@ test('the stand-in stage answers everything the game asks of the stage before it
   const asked = [...new Set([...mainSrc.matchAll(/\bstage\.([A-Za-z_]\w*)/g)].map(m => m[1]))];
   assert.ok(asked.length >= 10, 'the game asks the stage for its pieces');
   for (const name of asked) assert.ok(name in standIn, `the stand-in has stage.${name}`);
-  assert.doesNotThrow(() => { standIn.hideLens(); standIn.lensAt(1, 2); standIn.setAims([]); }, 'the lens calls of every frame');
-  assert.equal(standIn.aimOf(1, 2), null, 'no finger aims before the sculpture is drawn');
+});
+
+test('no lens: a finger on the sculpture turns it and aims nobody, so the crew hit the cube nearest the front (4dec)', async () => {
+  const render = readFileSync(new URL('../js/render.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(render, /lensAt|drawLens|aimOf|LENS_/, 'the stage draws no lens');
+  assert.doesNotMatch(mainSrc, /lensAt|hideLens|aimOf|setAims|aimFinger|AIM_UNIT/, 'the game keeps no finger to aim with and asks for no lens');
+  // viewBeforeTick() and keepView() from js/main.js, on a board an attempt saved with the lens left
+  // aimed low: held, the board takes the view on the screen with no aim, and the crew hit the front
+  // cube again.
+  const R = await import('../js/logic.js');
+  const V = await import('../js/view.js');
+  const page = new Function('R', 'att', 'look', 'V', `
+    const YAW_FOLLOW = 8, st = att.board;
+    ${mainPart('viewBeforeTick')}
+    ${mainPart('keepView')}
+    return { viewBeforeTick, keepView };
+  `);
+  const st = makeBoard(solid(5));
+  setView(st, 0, START_PITCH, 0);
+  const front = target(st, 0);
+  const a = new Attempt(st);
+  assert.ok(a.view(0, START_PITCH, 0, [0, -40 * AIM_UNIT]));
+  assert.notEqual(target(st, 0), front, 'aimed low by an older save');
+  const look = Object.assign(V.newLook(), { yaw: 0, pitch: pitchRad(START_PITCH), hand: 'drag' });
+  const { viewBeforeTick, keepView } = page(R, a, look, V);
+  advance(st, 1); viewBeforeTick();
+  assert.equal(st.aimAt, null, 'held, the board takes the view with no aim');
+  assert.equal(target(st, 0), front, 'and the crew hit the front cube again');
+  advance(st, 2); look.yaw = 0.5; viewBeforeTick();
+  advance(st, 3); look.hand = 'auto'; keepView();
+  assert.equal(a.views.length, 4);
+  assert.ok(a.views.slice(1).every(v => v.length === 4), 'no view the game keeps has an aim');
+});
+
+test('a level coming back from a save with a finger\'s aim (27nov to 1dec) takes no shot at that aim, and plays back the same', async () => {
+  // lookAtBoard() and viewBeforeTick() from js/main.js, as start() runs them on an attempt saved
+  // with the finger still aiming, left on an odd tick: the sculpture takes up its turn ('ramp'),
+  // which has nothing to do on an odd tick, and the first tick must already have no aim.
+  const R = await import('../js/logic.js');
+  const L = buildLevel(8);
+  const old = new Attempt(cloneBoard(L.board));
+  old.send(readyLine(old.board));
+  for (let t = 0; t < 30; t++) tickGame(old.board);
+  assert.ok(old.view(old.board.yaw, old.board.pitch, 0, [0, -40 * AIM_UNIT]));
+  for (let t = 0; t < 31; t++) tickGame(old.board);
+  const a = Attempt.restore(L.board, JSON.parse(JSON.stringify(old.save())));
+  assert.ok(a && a.board.aimAt && a.board.tick % 2 === 1, 'the save comes back aimed, on an odd tick');
+  const V = await import('../js/view.js');
+  const look = Object.assign(V.newLook(), { yaw: 0, pitch: 0, hand: 'auto' });
+  const { lookAtBoard, viewBeforeTick } = new Function('R', 'att', 'look', 'V', `
+    const YAW_FOLLOW = 8, st = att.board;
+    ${mainPart('lookAtBoard')}
+    ${mainPart('viewBeforeTick')}
+    return { lookAtBoard, viewBeforeTick };
+  `)(R, a, look, V);
+  lookAtBoard(); viewBeforeTick();
+  assert.equal(look.hand, 'ramp');
+  assert.equal(a.board.aimAt, null, 'no aim on the first tick');
+  for (let t = 0; t < 60; t++) { viewBeforeTick(); tickGame(a.board); }
+  const back = Attempt.restore(L.board, JSON.parse(JSON.stringify(a.save())));
+  assert.ok(back, 'its save plays back');
+  assert.deepEqual(checkOf(back.board), checkOf(a.board), 'to the same board');
+  assert.equal(back.board.aimAt, null);
+});
+
+test('every level on one page: the level name opens it, a tile per level with its number, name and best stars (6dec)', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<dialog class="levels" id="levels" aria-labelledby="levels-title">/, 'a modal page over the game');
+  for (const id of ['levels-list', 'levels-total', 'levels-close', 'restart', 'restart-words']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(mainSrc, /^\$\('again'\)\.addEventListener\('click', openLevels\);$/m, 'the level name opens the page instead of restarting the level');
+  // renderLevels() from js/main.js on a stand-in page, with 25 levels (more may come): level 3 is
+  // being played, level 8 was left half-played this visit and level 10 in an earlier one (undone
+  // back to its start, which comes back as it was too). Levels 12, 14, 16 and 18 keep saves that no
+  // longer fit (the old one-level save, older rules, no print, not a save at all): they start again
+  // ("Level changed. Restarted."), so they are not half-played.
+  const LEVELS = Array.from({ length: 25 }, (_, n) => ({ name: `Sculpture ${n + 1}` }));
+  const best = LEVELS.map((_, n) => n % 4);
+  const page = state => {
+    const els = {};
+    new Function('$', 'LEVELS', 'bestStars', 'kept', 'store', 'current', 'state', `
+      const ATTEMPT_KEY = n => \`crumble-crew.attempt.\${n + 1}\`, printOf = n => \`print \${n}\`, renderMoreGames = () => {};
+      ${mainPart('STAR_SVG')}
+      ${mainPart('starRow')}
+      ${mainPart('halfPlayed')}
+      ${mainPart('renderLevels')}
+      renderLevels();
+    `)(id => (els[id] ??= { textContent: '', innerHTML: '' }), LEVELS, best, new Map([[7, {}]]),
+      { get: k => ({ 10: '{"fp":"print 9","sends":[],"undos":1}', 12: '{"fp":"old"}', 14: '{"fp":"print 0","sends":[[0,5]]}', 16: '{"sends":[]}', 18: 'not a save' })[k.split('.').pop()] ?? null }, 2, state);
+    const tiles = [...els['levels-list'].innerHTML.matchAll(/<li><button type="button" class="lv" data-n="(\d+)"([^>]*)>(.*?)<\/button><\/li>/g)];
+    return { els, tiles };
+  };
+  const { els, tiles } = page('play');
+  assert.equal(tiles.length, 25, 'a tile for every level');
+  assert.equal(els['levels-total'].textContent, `${best.reduce((a, b) => a + b, 0)} of 75 stars`);
+  assert.equal(els['restart-words'].textContent, 'Restart level 3');
+  tiles.forEach(([, n, attrs, inner], k) => {
+    assert.equal(Number(n), k);
+    assert.ok(inner.includes(`<b>${k + 1}</b><span class="nm">Sculpture ${k + 1}</span>`), `tile ${k + 1} shows its number and name`);
+    assert.equal((inner.match(/class="on"/g) || []).length, best[k], `tile ${k + 1} shows its best stars`);
+    assert.equal((inner.match(/<svg /g) || []).length, 3, 'three stars, earned or not');
+    assert.match(attrs, new RegExp(`aria-label="${k + 1} Sculpture ${k + 1}, `), 'its spoken name starts with the words it shows');
+    assert.equal(attrs.includes('aria-current'), k === 2, 'the level being played is marked');
+    const tag = inner.match(/<span class="tag (\w+)" aria-hidden="true">([^<]*)<\/span>/);
+    assert.deepEqual(tag && [tag[1], tag[2]], k === 2 ? ['now', 'Playing'] : k === 7 || k === 9 ? ['kept', 'Half-played'] : null, `tile ${k + 1}'s tag`);
+  });
+  const won = page('won').tiles[2];
+  assert.ok(won[2].includes('aria-current') && !won[3].includes('Playing'), 'a level just won is current but not being played');
+});
+
+test('a tile starts its level as the arrows do, the one being played goes on, and Restart starts it afresh (6dec)', () => {
+  const pick = (current, state) => {
+    const env = { starts: [], closed: 0 };
+    const fn = new Function('env', `
+      const levelsBox = { open: true, close() { this.open = false; env.closed++; } };
+      const current = ${current}, state = '${state}';
+      const start = (...a) => env.starts.push(a);
+      ${mainPart('closeLevels')}
+      ${mainPart('pickLevel')}
+      return pickLevel;
+    `)(env);
+    return n => { fn(n); return env; };
+  };
+  assert.deepEqual(pick(2, 'play')(5), { starts: [[5]], closed: 1 }, 'another level starts, and one left half-played comes back as it was (not fresh)');
+  assert.deepEqual(pick(2, 'play')(2), { starts: [], closed: 1 }, 'the level being played goes on as it was');
+  assert.deepEqual(pick(2, 'jam')(2), { starts: [], closed: 1 }, 'out of room too: the tap to undo is still there');
+  assert.deepEqual(pick(2, 'won')(2), { starts: [[2]], closed: 1 }, 'a level just won starts again');
+  assert.deepEqual(pick(19, 'done')(0), { starts: [[0]], closed: 1 }, 'from the ending, any level');
+  assert.match(mainSrc, /^\$\('restart'\)\.addEventListener\('click', \(\) => \{ closeLevels\(\); start\(current, true\); \}\);$/m, 'Restart: the level again from scratch');
+  assert.match(mainSrc, /e\.target\.closest\('\.top, #levels'\)\) return;/, 'out of room or at the ending, a tap on the page is not the tap that undoes or starts level 1');
+  assert.match(mainSrc, /if \(state === 'play' && stageReady && !levelsBox\.open\) tick\(dt\);/, 'the rules wait while the page is open');
+  // Every tile and button on the page is at least 44 px each way (the tiles are as wide as a
+  // quarter of a phone 390 px wide, less the gaps: 85 px).
+  // Every rule that names the selector counts, alone or in a list, inside @media too, and a size
+  // that is not in px (0, auto, rem) counts as too small (NaN).
+  const px = (css, sel, prop) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/^\s*([^{}]+?)\s*\{([^{}]*)\}/gm)]
+    .filter(m => m[1].split(',').some(s => s.trim() === sel))
+    .flatMap(m => [...m[2].matchAll(new RegExp(`(?:^|[\\s;])${prop}\\s*:\\s*([^;]+)`, 'g'))].map(d => d[1].trim()))
+    .map(v => (/^\d+(\.\d+)?px$/.test(v) ? parseFloat(v) : NaN));
+  for (const shrink of ['.levels .lv { min-height: 0; }', '.levels .game, .levels .lv { min-height: 32px; }', '.levels .lv { min-height: 2rem; }']) {
+    assert.ok(!px(`.levels .lv { min-height: 98px; }\n@media (max-height: 700px) {\n  ${shrink}\n}\n`, '.levels .lv', 'min-height').every(v => v >= 44), `the check sees ${shrink}`);
+  }
+  const css = readFileSync(new URL('../css/game.css', import.meta.url), 'utf8');
+  for (const [sel, prop] of [['.levels .close', 'width'], ['.levels .close', 'height'], ['.levels .lv', 'min-height'], ['.levels .game', 'min-height'], ['.levels .restart', 'min-height']]) {
+    const sizes = px(css, sel, prop);
+    assert.ok(sizes.length && sizes.every(v => v >= 44), `${sel} ${prop}: ${sizes.join(', ')} px`);
+  }
+});
+
+test('a win with every level showing: the next level waits for the page to close, and a tile or Restart there starts its own (6dec)', () => {
+  // win() from js/main.js on a stand-in page: level 3 is won and its NEXT_AFTER runs out with the
+  // page shut or open; then the page is closed, a tile picked or Restart tapped. The page's close
+  // event comes after the click that closed it (fire()), as a browser sends it.
+  const play = act => {
+    const env = { starts: [], timers: [], heard: [], fired: [] };
+    const page = new Function('env', `
+      let state = 'play', gen = 1, current = 2, clearedMask = 0, cleanMask = 0;
+      const noop = () => {}, att = { undos: 1 }, wonOn = [], bestStars = [0, 0, 0, 0, 0, 0], LEVELS = bestStars.map(() => ({ name: 'L' }));
+      const LAST = 5, ALL = 63, NEXT_AFTER = 2400, PRINTS_KEY = 'p', CLEARED_KEY = 'c', CLEAN_KEY = 'k', STARS_KEY = 's', SAVE_KEY = 'v';
+      const $ = () => ({}), store = { set: noop }, stage = { finale: noop }, fx = { party: noop }, buzz = { tick: noop }, sound = { win: noop };
+      const closePreview = noop, inspect = noop, teach = noop, forgetAttempt = noop, shapeOf = noop, showStar = noop, sayWon = noop, ending = noop;
+      const starsFor = () => 2, bit = n => 2 ** n, setTimeout = fn => env.timers.push(fn);
+      const levelsBox = {
+        open: false, showModal() { this.open = true; },
+        close() { this.open = false; env.fired.push(...env.heard.splice(0)); },
+        addEventListener(type, fn, o) { if (type === 'close' && o.once) env.heard.push(fn); },
+      };
+      const start = (n, fresh = false) => { gen++; current = n; state = 'play'; env.starts.push(fresh ? [n, 'fresh'] : [n]); };
+      ${mainPart('win')}
+      ${mainPart('closeLevels')}
+      ${mainPart('pickLevel')}
+      return {
+        win, open: () => levelsBox.showModal(), close: closeLevels, pick: pickLevel, restart: () => { closeLevels(); start(current, true); },
+        later: () => env.timers.splice(0).forEach(fn => fn()), fire: () => env.fired.splice(0).forEach(fn => fn()),
+      };
+    `)(env);
+    page.win();
+    act(page);
+    return env.starts;
+  };
+  assert.deepEqual(play(p => p.later()), [[3]], 'the page shut: the next level by itself');
+  assert.deepEqual(play(p => { p.open(); p.later(); }), [], 'the page open: the next level waits');
+  assert.deepEqual(play(p => { p.open(); p.later(); p.close(); p.fire(); }), [[3]], 'and starts when the page closes');
+  assert.deepEqual(play(p => { p.open(); p.later(); p.restart(); p.fire(); }), [[2, 'fresh']], 'Restart: the level just won, from scratch');
+  assert.deepEqual(play(p => { p.open(); p.later(); p.pick(5); p.fire(); }), [[5]], 'a tile: its level');
+  assert.deepEqual(play(p => { p.open(); p.pick(5); p.later(); }), [[5]], 'a tile before the time ran out: its level');
+  assert.doesNotMatch(mainPart('start'), /renderLevels/, 'a level start never redraws the tiles under the player, so the focus stays on its tile');
+});
+
+test('a lesson covered by every level does not count as seen: it stops counting while the page is open (6dec)', () => {
+  // teach() and openLevels() from js/main.js on a stand-in page: on level 1 the tick lesson shows
+  // for 1 s, every level shows over it for 5 s, then the page closes and the ticks run again.
+  const env = { now: 1000, learned: 0 };
+  const page = new Function('env', `
+    const performance = { now: () => env.now }, document = { visibilityState: 'visible' };
+    const state = 'play', current = 0, TEACH_UNTIL = 2, SENT = 1, PARK = 2, TICK_SEEN = 4, HOLD = 8, LESSON_MS = 2500;
+    const HINT_SEND = 'send', HINT_TICK = 'tick', HINT_PARK = 'park', HINT_HOLD = 'hold';
+    const att = { sends: [[0, 0]] }, padState = [], els = { hint: {}, banner: { hidden: true } }, $ = id => els[id];
+    let taught = SENT, tickShown = -1, lesson = null, hintOn = 0;
+    const learn = what => { taught |= what; env.learned |= what; };
+    const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
+    const closePreview = () => {}, inspect = () => {}, renderLevels = () => {};
+    ${mainPart('countHint')}
+    ${mainPart('teach')}
+    ${mainPart('openLevels')}
+    return { teach, openLevels, close: () => { levelsBox.open = false; }, get shown() { return tickShown; } };
+  `)(env);
+  page.teach(); env.now = 2000; page.teach();
+  page.openLevels(); env.now = 7000;
+  page.close(); page.teach();
+  assert.equal(page.shown, 1000, 'on screen 1 s, not the 5 s under the page');
+  assert.equal(env.learned, 0, 'so not learned');
+  env.now = 8600; page.teach();
+  assert.equal(env.learned, 4, 'learned once it has been on screen 2.5 s');
+});
+
+test('a new version does not load while every level shows: the page is in use (6dec)', () => {
+  const free = (open, state) => new Function('newBuild', 'state', 'att', 'levelsBox', 'reopenedAt', 'touchedAt', `
+    ${mainPart('untouched')}
+    ${mainPart('free')}
+    return free();
+  `)('v2', state, { sends: [], undos: 0 }, { open }, 0, 0);
+  for (const state of ['play', 'done']) {
+    assert.ok(free(false, state), `${state}, with nothing to lose: it loads`);
+    assert.ok(!free(true, state), `${state}, with every level showing: it waits`);
+  }
+});
+
+test('under every level nothing moves or is drawn, and no confetti piles up behind it (6dec)', () => {
+  // frame() and ending() from js/main.js on a stand-in page.
+  const env = { done: [], open: true, parties: 0 };
+  const frame = new Function('env', `
+    let last = 0, lastWall = Date.now(), state = 'play';
+    const AWAY_MS = 1e9, stageReady = true, reopened = () => {}, requestAnimationFrame = () => {};
+    const levelsBox = { get open() { return env.open; } };
+    const tick = () => env.done.push('tick'), showView = () => env.done.push('view');
+    const stage = { update: () => env.done.push('stage'), measure() {} }, fx = { update: () => env.done.push('fx') };
+    let padRects = null; const look = {}, att = {}, V = { handFrame: () => {} };
+    ${mainPart('frame')}
+    return frame;
+  `)(env);
+  frame(16);
+  assert.deepEqual(env.done, [], 'the page open: no tick, no view, no drawing');
+  env.open = false; frame(32);
+  assert.deepEqual(env.done, ['tick', 'view', 'stage', 'fx'], 'the page shut: the game goes on');
+  const ending = new Function('env', `
+    let state = 'play', clearedMask = 0, allCleared = 0, cleanMask = 0, partyTimer = 0;
+    const gen = 1, ALL = 3, DONE_KEY = 'd', CLEARED_KEY = 'c', SAVE_KEY = 's', LEVELS = [{}, {}];
+    const noop = () => {}, store = { set: noop }, sound = { allClear: noop }, say = noop, $ = () => ({}), bit = n => 2 ** n;
+    const fx = { party: () => env.parties++ }, stage = { finale: noop };
+    const setTimeout = fn => { env.later = fn; return 1; };
+    const levelsBox = { get open() { return env.open; } };
+    ${mainPart('ending')}
+    return ending;
+  `)(env);
+  ending();
+  env.later(); env.open = true; env.later(); env.later(); env.open = false; env.later();
+  assert.equal(env.parties, 2, 'the ending\'s confetti now and then, none while the page is open');
+});
+
+test('more games: under the levels, one link per listed game, opened in place and named by the words it shows (6dec)', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<section class="more" aria-labelledby="more-title"><h3 id="more-title">More games<\/h3><ul id="more-games"><\/ul><\/section>/);
+  assert.match(mainSrc, /^  renderMoreGames\(\);$/m, 'drawn with the tiles');
+  // The list as js/main.js keeps it, one line a game.
+  const at = mainSrc.indexOf('const MORE_GAMES = [');
+  assert.ok(at >= 0, 'js/main.js lists the games in MORE_GAMES');
+  const listed = new Function(`return ${mainSrc.slice(at + 'const MORE_GAMES = '.length, mainSrc.indexOf('\n];', at) + 2)}`)();
+  assert.deepEqual(listed[0], { name: 'Cubby Crew', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' });
+  for (const g of listed) assert.equal(new URL(g.href).origin, 'https://chrisshawyeah.github.io', `${g.name} is on the same site, so the iPhone app opens it in place`);
+  // renderMoreGames() from js/main.js, with the games listed now and with one more added.
+  const render = games => {
+    const els = {};
+    new Function('$', 'MORE_GAMES', `${mainPart('renderMoreGames')}\nrenderMoreGames();`)(id => (els[id] ??= { innerHTML: '' }), games);
+    return els['more-games'].innerHTML;
+  };
+  for (const games of [listed, [...listed, { name: 'Another Game', line: 'one line to add it', href: 'https://chrisshawyeah.github.io/another/' }]]) {
+    const links = [...render(games).matchAll(/<li><a ([^>]*)>(.*?)<\/a><\/li>/g)];
+    assert.equal(links.length, games.length, 'one link per listed game');
+    links.forEach(([, attrs, inner], k) => {
+      assert.equal(attrs, `class="game" href="${games[k].href}"`, 'a plain link: no new window, no spoken name but its words');
+      assert.equal(inner.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ''), `${games[k].name} — ${games[k].line}`, 'it says what it shows');
+    });
+  }
 });
 
 test('a shot whose cube is not on the screen yet waits for it, and the frames go on', async () => {
@@ -1153,28 +1447,6 @@ test('chips an undo clears leave the screen even when a shot lands before the ne
   s.burst(at, red, 5); // a shot landing in the next frame's tick
   s.update(1 / 60);
   assert.equal(stale(), 0, 'the cleared chips went from the card as the new ones came');
-});
-
-test('a finger on the stage reads where the stage is from the frame\'s start, not from the page again', async () => {
-  // js/main.js reads where the stage is once at the start of each frame (Stage.measure()), before
-  // the frame changes the pads and lines: asking the page after that makes it lay itself out again,
-  // in every frame a finger is down (the lens) and on a frame's later ticks (the aim).
-  const { Stage, THREE } = await renderModule();
-  let asked = 0;
-  const s = Object.assign(Object.create(Stage.prototype), {
-    canvas: { getBoundingClientRect: () => { asked++; return { left: 0, top: 100, width: 400, height: 500 }; } },
-    camera: new THREE.PerspectiveCamera(14, 400 / 500, 0.5, 1500), pitch: 0.39, size: { top: 5, reach: 3, rad: 3.5 },
-  });
-  s.frame();
-  s.measure();
-  globalThis.window = { innerHeight: 800 };
-  try {
-    asked = 0;
-    assert.ok(s.aimOf(200, 350), 'a finger on the middle of the stage aims');
-    s.lensAt(200, 350);
-    assert.ok(s.lens, 'and shows the lens');
-    assert.equal(asked, 0, 'without asking the page where the stage is again');
-  } finally { delete globalThis.window; }
 });
 
 test('the forecast in words wraps to fit a phone, under a short condition', () => {

@@ -3,8 +3,9 @@
 // room and a tap takes back the last send (again and again, to the start of the level); clear
 // the last level, or the last one still missing, and the ending stays until a tap starts level 1.
 // The undo button takes back a send at any time, the arrows move between levels (a level left
-// half-played is kept and comes back), the level's name restarts it and the speaker turns sound
-// on or off. A win with no undo is a clean clear, and the level's name gets a star.
+// half-played is kept and comes back), the level's name opens a page of every level (and Restart
+// there starts the level again) and the speaker turns sound on or off. A win with no undo is a
+// clean clear, and the level's name gets a star.
 import { Fx } from './fx.js';
 import { Sound, Buzz } from './audio.js';
 import { LEVELS, buildLevel, levelPrint, levelShape } from './levels.js';
@@ -73,8 +74,6 @@ if (Number.isNaN(current)) current = 0;
 let stage = {
   shown: 0, load(...a) { this.loaded = a; }, setView(...v) { this.view = v; },
   update() {}, resize() {}, measure() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {}, renderer: null,
-  // The lens: no finger aims and no lens shows until the sculpture is drawn.
-  aimOf: () => null, lensAt() {}, setAims() {}, hideLens() {}, lens: null, aimRings: [],
 };
 let stageReady = false;
 function loadStage() {
@@ -238,7 +237,7 @@ function showStar() {
   const el = $('star');
   el.hidden = !best;
   if (el._n !== best) { el._n = best; el.innerHTML = starRow(best); }
-  $('again').setAttribute('aria-label', `Restart level ${current + 1}, ${LEVELS[current].name}${best ? `, best ${best} star${best > 1 ? 's' : ''}` : ''}`);
+  $('again').setAttribute('aria-label', `Level ${current + 1}, ${LEVELS[current].name}${best ? `, best ${best} star${best > 1 ? 's' : ''}` : ''}: choose a level`);
 }
 
 // Draws the attempt's board from scratch: at a level start, after an undo, after a restore.
@@ -676,7 +675,8 @@ function frontEvents(slot, ci) {
 // wakes (seen by the rules: it fires a shot) and it has been on screen at least LESSON_MS. And from
 // level 4, "Hold a front crew to preview. Tap to send." until the player has held a front once
 // (inspect): then the marks under the fronts go too. Only time on screen counts toward LESSON_MS:
-// not while the line is hidden (out of room, a win, the page in the background, a message over it).
+// not while the line is hidden (out of room, a win, the page in the background, a message over it)
+// or covered by every level shown over the game (openLevels).
 // A lesson that has been on screen LESSON_MS counts as seen even when an undo or a restart cuts it
 // short. The browser remembers each (TAUGHT_KEY).
 const SENT = 1, PARK = 2, TICK_SEEN = 4, HOLD = 8;
@@ -730,7 +730,7 @@ function teach() {
   const h = $('hint');
   if (h._text !== text) { h._text = text; h.innerHTML = text; }
   h.hidden = !text || !$('banner').hidden; // a message ("Level changed. Restarted.") goes first
-  hintOn = !h.hidden && document.visibilityState === 'visible' ? now : 0;
+  hintOn = !h.hidden && !levelsBox.open && document.visibilityState === 'visible' ? now : 0;
 }
 
 // ---------- the one thing the player does: send the front of a line up to a pad ----------
@@ -917,8 +917,15 @@ function win() {
   store.set(SAVE_KEY, current + 1); // a page stopped during the confetti comes back on the next level
   sound.win();
   sayWon(`${LEVELS[current].name} popped!${clean ? ' Clean clear' : ''}`, stars, newBest);
+  // With every level showing, the next level waits for the page to close, so the tiles and Restart
+  // stay on the level just won; a tile or Restart picked there starts its own level instead (gen).
   const g = gen;
-  setTimeout(() => { if (g === gen) start(current + 1); }, NEXT_AFTER);
+  const next = () => {
+    if (g !== gen) return;
+    if (levelsBox.open) levelsBox.addEventListener('close', next, { once: true });
+    else start(current + 1);
+  };
+  setTimeout(next, NEXT_AFTER);
 }
 
 // The ending stays, with confetti now and then, until a tap starts level 1. It says "All 20
@@ -945,7 +952,7 @@ function ending() {
   const g = gen;
   const more = () => {
     if (g !== gen || state !== 'done') return;
-    fx.party(); stage.finale();
+    if (!levelsBox.open) { fx.party(); stage.finale(); } // none piles up under the page (frame())
     partyTimer = setTimeout(more, 2600);
   };
   partyTimer = setTimeout(more, 2600);
@@ -981,7 +988,7 @@ window.addEventListener('click', e => {
     return;
   }
   if (state !== 'jam' && state !== 'done') return;
-  if (e.target instanceof Element && e.target.closest('.top')) return;
+  if (e.target instanceof Element && e.target.closest('.top, #levels')) return;
   if (state === 'jam' && e.target instanceof Element && e.target.closest('#queues .rear')) return;
   if (e.target === $('gl') && dragged > 8) return; // turning the sculpture is not a tap
   e.stopPropagation(); e.preventDefault();
@@ -1012,11 +1019,13 @@ function frame(now) {
   // (one handled before this frame, or after the page showed and said so first).
   if (wall - lastWall >= AWAY_MS) reopened(lastWall);
   lastWall = wall;
-  V.handFrame(look, dt, att, state === 'play'); // a flick turns on before the ticks, so they look from where it is drawn
-  if (state === 'play' && stageReady) tick(dt);
-  showView(dt);
-  stage.update(dt);
-  fx.update(dt);
+  if (!levelsBox.open) V.handFrame(look, dt, att, state === 'play'); // a flick turns on before the ticks, so they look from where it is drawn
+  if (state === 'play' && stageReady && !levelsBox.open) tick(dt); // the rules wait while every level shows
+  if (!levelsBox.open) { // and the page covers the whole game, so nothing under it moves or is drawn
+    showView(dt);
+    stage.update(dt);
+    fx.update(dt);
+  }
   requestAnimationFrame(frame);
 }
 
@@ -1107,9 +1116,10 @@ function failed() {
 // live page again (a phone just back is often offline, and a reload that fails leaves the game on an
 // error page) and goes only if it still answers with the new version and nothing is lost by it yet.
 // When the live page has moved on to another version, that one is checked for instead (its files
-// fetched first).
+// fetched first). Never while every level shows: the page is in use, and a tile or Restart there is
+// a level boundary that loads it (start()).
 const untouched = () => (state === 'play' || state === 'jam') && reopenedAt > touchedAt;
-const free = () => newBuild && (state === 'done' || (state === 'play' && !att.sends.length && !att.undos) || untouched());
+const free = () => newBuild && !levelsBox.open && (state === 'done' || (state === 'play' && !att.sends.length && !att.undos) || untouched());
 async function loadNewBuildWhenFree() {
   if (!free()) return;
   const live = await liveBuild().catch(failed); // undefined when it did not answer
@@ -1153,36 +1163,29 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkForUpdate(); })
 // flick keeps it turning a moment; then it rests, and the sculpture takes up its own turn again,
 // gently. Between levels and when out of room nothing ticks, and it just turns.
 //
-// While the finger is on the stage it also aims: a lens above the thumb shows what is under it,
-// bigger, and the crew hit the cube of their colour nearest the middle of the lens (the point under
-// the finger, R.setAim, kept with the view in the attempt). With no finger down they hit the one
-// nearest the front, so turning the sculpture aims them too.
+// A finger on the sculpture only turns and tilts it: the crew always hit the cube of their colour
+// nearest the front, so turning the sculpture is how the player aims them. (A lens above the thumb
+// that aimed them at the point under the finger came on 27nov and went on 1dec: it got in the way.
+// The rules still read a finger's aim in an attempt saved in between, R.setAim, so it plays back.)
 const look = V.newLook(); // the view on the screen and who has it (js/view.js)
-// Where the finger on the stage is now (page pixels), null when none is.
-let aimFinger = null;
-// The aim the rules take before each tick: the point under the finger in aim points, or null.
-function aimNow() {
-  if (!aimFinger) return null;
-  const a = stage.aimOf(aimFinger.x, aimFinger.y);
-  if (!a) return null;
-  const q = v => Math.max(-R.AIM_MAX, Math.min(R.AIM_MAX, Math.round(v * R.AIM_UNIT)));
-  return [q(a[0]), q(a[1])];
-}
 
-// Before each tick: while the player has the sculpture, the board takes their view and aim; after
-// the rest the sculpture's own turn comes back (V.beforeTick).
-const viewBeforeTick = () => V.beforeTick(look, att, aimNow());
+// Before each tick: while the player has the sculpture, the board takes their view (and drops any
+// aim an old attempt left); after the rest the sculpture's own turn comes back (V.beforeTick).
+const viewBeforeTick = () => V.beforeTick(look, att, null);
 
 // The board takes exactly the view on the screen (an undo's board is from before the send).
 function keepView() {
   if (look.hand === 'ramp') look.hand = 'auto';
-  att.view(R.yawUnits(look.yaw), R.pitchUnits(look.pitch), look.hand === 'auto' ? R.TURN : 0, aimNow());
+  att.view(R.yawUnits(look.yaw), R.pitchUnits(look.pitch), look.hand === 'auto' ? R.TURN : 0);
   look.gy = look.gp = 0; look.to = null;
 }
 
 // A level's start, or a level coming back: the screen shows the board's view as it is. A board
-// left standing still (a page closed mid-drag) takes up its turn again.
+// left standing still (a page closed mid-drag) takes up its turn again. An aim left by a finger in
+// an attempt saved 27nov to 1dec goes before the next tick, whichever way the view goes on, and the
+// attempt keeps that (att.view), so it plays back the same.
 function lookAtBoard() {
+  if (st.aimAt) att.view(st.yaw, st.pitch, st.spin);
   V.settleOn(look, st);
   if (look.hand !== 'drag') look.hand = st.spin < R.TURN ? 'ramp' : 'auto';
 }
@@ -1192,24 +1195,6 @@ function lookAtBoard() {
 function showView(dt) {
   V.boardFrame(look, dt, st, state === 'play' && !!st, clock / FIRE_GAP, FIRE_GAP);
   stage.setView(look.yaw, look.pitch);
-  showLens();
-}
-
-// The lens follows the finger and rings the cubes the crew on the pads would hit now.
-function showLens() {
-  if (!aimFinger || !st || (state !== 'play' && state !== 'jam')) { stage.hideLens(); return; }
-  stage.lensAt(aimFinger.x, aimFinger.y);
-  stage.setAims(padTargets());
-}
-// The cubes the crew on the pads would hit now, one per colour.
-function padTargets() {
-  const cells = [];
-  for (const s of st.slots) {
-    if (!s || !(s.count > 0) || s.land > 0) continue;
-    const i = R.target(st, s.color);
-    if (i >= 0 && !cells.includes(i)) cells.push(i);
-  }
-  return cells;
 }
 
 {
@@ -1223,7 +1208,6 @@ function padTargets() {
     lastX = e.clientX; lastY = e.clientY; lastT = e.timeStamp; vy = vp = 0;
     cv.setPointerCapture(e.pointerId);
     V.grab(look);
-    aimFinger = { x: e.clientX, y: e.clientY };
   });
   // The speed is distance over time, smoothed over about 60 ms, so it does not depend on how often
   // the screen reports the finger.
@@ -1239,15 +1223,12 @@ function padTargets() {
     }
     dragged += Math.abs(dx) + Math.abs(dy);
     lastX = e.clientX; lastY = e.clientY; lastT = e.timeStamp;
-    aimFinger = { x: e.clientX, y: e.clientY };
   });
   // Let go: a finger still moving leaves it turning (at most V.FLING); one that stopped first leaves
   // it still.
   const end = e => {
     if (e.pointerId !== finger) return;
     finger = null;
-    aimFinger = null;
-    stage.hideLens();
     const still = e.timeStamp - lastT > 90;
     V.letGo(look, still ? 0 : vy, still ? 0 : vp);
   };
@@ -1268,10 +1249,73 @@ $('sound').addEventListener('click', () => {
   if (sound.on) { sound.unlock(); sound.send(); }
 });
 
+// ---------- every level on one page ----------
+// The level's name opens it: a tile for every level in LEVELS with its number, name and best stars,
+// "Playing" on the level being played and "Half-played" on any other left half-played. A tile
+// starts its level, and one left half-played comes back as it was (start()); the tile of the level
+// being played only closes the page. Restart starts that level again from scratch and forgets what
+// was kept, as the level's name did before 6dec. The rules wait while the page is open (frame()).
+const levelsBox = $('levels');
+// A save from before the level or the rules changed (or the old one-level save) does not come back:
+// its level starts again (savedAttempt()), so it is not half-played.
+function halfPlayed(n) {
+  if (kept.has(n)) return true;
+  try { return JSON.parse(store.get(ATTEMPT_KEY(n))).fp === printOf(n); } catch { return false; }
+}
+// Chris's other games, a card each under the tiles ("More games"): one line a game. They live on the
+// same site, so a plain link opens one in place, the iPhone app's web view too (the level being
+// played is saved as the page goes, pagehide).
+const MORE_GAMES = [
+  { name: 'Cubby Crew', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' },
+];
+// Each card's spoken name is the words it shows (18nov).
+function renderMoreGames() {
+  $('more-games').innerHTML = MORE_GAMES.map(g => `<li><a class="game" href="${g.href}"><span><b>${g.name}</b> — ${g.line}</span>` +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></li>').join('');
+}
+function renderLevels() {
+  const playing = state === 'play' || state === 'jam';
+  $('levels-total').textContent = `${bestStars.reduce((a, b) => a + b, 0)} of ${LEVELS.length * 3} stars`;
+  $('restart-words').textContent = `Restart level ${current + 1}`;
+  $('levels-list').innerHTML = LEVELS.map((def, n) => {
+    const stars = bestStars[n];
+    const tag = n === current ? (playing ? 'Playing' : '') : halfPlayed(n) ? 'Half-played' : '';
+    // Its name starts with the words it shows, the number and the name (18nov).
+    const label = `${n + 1} ${def.name}, ${stars ? `best ${stars} star${stars > 1 ? 's' : ''}` : 'no stars yet'}${tag ? `, ${tag.toLowerCase()}` : ''}`;
+    return `<li><button type="button" class="lv" data-n="${n}"${n === current ? ' aria-current="true"' : ''} aria-label="${label}">` +
+      `${tag ? `<span class="tag ${n === current ? 'now' : 'kept'}" aria-hidden="true">${tag}</span>` : ''}` +
+      `<b>${n + 1}</b><span class="nm">${def.name}</span><span class="stars">${starRow(stars)}</span></button></li>`;
+  }).join('');
+  renderMoreGames();
+}
+function openLevels() {
+  if (state === 'gone' || levelsBox.open) return;
+  closePreview(); inspect(-1);
+  renderLevels();
+  levelsBox.showModal();
+  teach(); // a lesson under the page stops counting until the ticks come back
+  const here = levelsBox.querySelector('.lv[aria-current]');
+  here?.focus({ preventScroll: true });
+  here?.scrollIntoView({ block: 'nearest' });
+}
+const closeLevels = () => { if (levelsBox.open) levelsBox.close(); };
+// A tile: the level being played goes on as it is; any other starts, as the arrows start it.
+function pickLevel(n) {
+  closeLevels();
+  if (n === current && (state === 'play' || state === 'jam')) return;
+  start(n);
+}
+$('levels-list').addEventListener('click', e => {
+  const tile = e.target instanceof Element && e.target.closest('.lv');
+  if (tile) pickLevel(Number(tile.dataset.n));
+});
+$('levels-close').addEventListener('click', closeLevels);
+$('restart').addEventListener('click', () => { closeLevels(); start(current, true); });
+
 $('undo').addEventListener('click', undo);
 $('prev').addEventListener('click', () => start(current - 1));
 $('next').addEventListener('click', () => start(current + 1));
-$('again').addEventListener('click', () => start(current, true));
+$('again').addEventListener('click', openLevels);
 window.addEventListener('resize', () => { stage.resize(); fx.resize(); closePreview(); });
 new ResizeObserver(() => stage.resize()).observe($('stage'));
 
@@ -1316,11 +1360,6 @@ window.crumble = {
     };
   },
   get view() { return { yaw: st.yaw, pitch: st.pitch, spin: st.spin, hand: look.hand, shown: [look.yaw, look.pitch] }; },
-  // Where a finger aims (the rules' st.aimAt), the lens on screen, the cubes the crew would hit with
-  // where each shows on the page, and how many rings the lens draws.
-  get aim() {
-    return { at: st.aimAt, finger: aimFinger, lens: stage.lens && { ...stage.lens }, targets: padTargets().map(i => ({ cell: i, ...stage.screen(i) })), rings: stage.aimRings.filter(m => m.visible).length };
-  },
   snapshot,
   start: n => start(n, true), send: onSend, undo, checkForUpdate,
 };

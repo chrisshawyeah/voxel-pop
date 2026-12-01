@@ -11,12 +11,9 @@ tests check it against a picture of a phone's screen). The cubes stand flush, so
 them shows through. The sculpture floats in the air, with nothing under it, and turns, so its sides come
 round in turn and its underside can be hit when you look from below; drag it to turn it
 yourself, and drag up or down to tilt the camera, from below it to almost straight
-down. Crew aim where you point. With no finger down, each crew member hits the cube of its
-colour nearest the front, the one nearest the camera, so turning the sculpture aims them. While
-a finger is on the sculpture, a round lens about twice the size of the phone's own magnifier
-floats above the thumb and shows what is under it twice as big, and the crew hit the cube of
-their colour nearest the middle of the lens; a dashed ring in the lens marks each cube the crew
-on the pads would hit next. Crew who have waited a while with nothing of theirs in
+down. Each crew member hits the cube of its colour nearest the front, the one nearest the camera,
+so turning the sculpture aims them; a finger on the sculpture only turns and tilts it, with no
+lens over it. Crew who have waited a while with nothing of theirs in
 view make the camera look higher, then lower (into a pit, under a part that sticks out); only
 after about 17 seconds of that may a shot take a cube out of sight. So the sculpture is eaten
 from the outside in, and the puzzle is in its layers: a colour hidden inside comes out only as
@@ -72,7 +69,7 @@ until the first hold. Only time on screen counts toward the 2.5 seconds: not whi
 hidden (out of room, a win, a message over it, the page in the background). The browser
 remembers each once it has been seen (`crumble-crew.taught`).
 
-The rules and the shots run three times as fast only while there is nothing to send (every pad
+The rules and the shots run four times as fast only while there is nothing to send (every pad
 taken, or every line empty); with a pad free and crew in a line they run at normal speed however
 long the player takes to choose. They drop back to normal the moment a finger goes down (and stay
 there while it is down, even with every pad taken), and never run faster than normal while a crew
@@ -87,8 +84,17 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   crew member goes back to the front of its line, the pads and the shots in the air are as they
   were. It is dim when there is nothing to take back.
 - The arrows at the top go to the previous and next level. A level left half-played is kept, as
-  it was, and comes back when you return to it. Tapping the level's name restarts it from
-  scratch and forgets what was kept.
+  it was, and comes back when you return to it.
+- Tapping the level's name opens every level on one page: a tile for each, with its number, name
+  and best stars, "Playing" on the level being played and "Half-played" on any other left
+  half-played. A tile starts its level the way the arrows do, so a half-played one comes back as it
+  was; the tile of the level being played just closes the page, as do the X and Escape. Under the
+  tiles, "More games" has a card for each of Chris's other games ("Cubby Crew — tidy the room"), a
+  plain link on the same site, so it opens in place, the iPhone app too, with the level being played
+  saved as the page goes; a game is one line in `MORE_GAMES` in `js/main.js`. Restart, at the foot,
+  starts the level being played again from scratch and forgets what was kept. The rules wait while
+  the page is open. Four tiles a row on a phone, five from 600 px wide; the tiles and games scroll in
+  a short window, and a level added to `LEVELS` gets its tile.
 - The bar under the level's name shows how much of the sculpture is gone; it flashes and chimes
   when a colour is cleared.
 - The speaker at the top right turns sound and the buzz on or off; the choice is remembered.
@@ -170,18 +176,18 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | The colours | `COLORS` at the top of `js/models.js`. No two colours in one sculpture should be easy to mix up, since crew are told apart by colour alone. |
 | The rules: what can be hit, what the camera sees, which cube a shot takes, when you are out of room | `js/logic.js` |
 | What a win, a clean clear, a loss and the ending do, shot speed | `js/main.js` (`FIRE_GAP`, `LAND`, `NEXT_AFTER`, `win()`, `ending()`, `jam()`, `tick()`); how long a shot flies is `FLIGHT` in `js/logic.js` |
-| The 3x speed-up: when, and how fast | `pace()` and `FAST` in `js/logic.js` (the game and the timed test players both ask it before every tick) |
+| The 4x speed-up: when, and how fast | `pace()` and `FAST` in `js/logic.js` (the game and the timed test players both ask it before every tick) |
 | Undo, the undo count, and the attempt kept in storage | `Attempt` in `js/logic.js` (a copy of the board before each send; `save()` and `restore()`); `undo()`, `saveAttempt()`, `savedAttempt()` in `js/main.js`. Change `RULES` in `js/logic.js` when a rules change makes old saves wrong |
 | Ready and covered fronts, asleep crew, the forecast marks and words, press and hold, the progress bar | `showReach()`, `forecastFor()`, `frontEvents()`, `inspect()` and `progress()` in `js/main.js` (`HOLD_MS`; `marksShown()`: levels up to `TEACH_UNTIL` always, the rest until the first hold); the forecast itself, strands and all, is `forecast()` and `fates()` in `js/logic.js`; their look in `css/game.css` |
 | The line preview, the lessons, the star | `preview()`, `teach()` and `showStar()` in `js/main.js` |
+| The page of every level: its tiles, their tags, More games, Restart | `renderLevels()`, `openLevels()`, `pickLevel()` and `MORE_GAMES` in `js/main.js`, the `#levels` dialog in `index.html`, `.levels` in `css/game.css` |
 | When a new version loads | `checkForUpdate()`, `loadNewBuildWhenFree()` and `reloadAt()` in `js/main.js` (`FRESH` lists every file that must come through first) |
 | The look of the crew, pads, top bar and short-window layout | `css/game.css` |
 | Sounds | `js/audio.js` (every sound is made in code). Ordinary pops are soft and at most about 9 a second (`POP_GAP`); the bright rising notes are for a crew member finishing, a colour cleared and a win. |
 | The 3D look: cubes, lights, camera framing, chips, puffs, the build at a level's start | `js/render.js` |
 | What is reported to GlitchTip, and when play counts as slow | `js/report.js` (`SLOW_MS`, `SLOW_FOR`, `MAX_EVENTS`); the early catch in `index.html` |
 | A long session: what the page holds and how long a frame takes | `node tools/soak.mjs [rounds] [level]` (`PROFILE=1` names the heaviest functions); `window.crumble.held` |
-| Where crew aim (nearest the front, or nearest the point under a finger) | `aim()`, `aimDistance()` and `setAim()` in `js/logic.js` |
-| The lens above the thumb: its size, zoom and place, the rings on the cubes the crew would hit | `LENS_ZOOM`, `LENS_SIZE`, `LENS_LIFT` and `drawLens()` in `js/render.js` |
+| Where crew aim (the cube of their colour nearest the front) | `aim()` and `aimDistance()` in `js/logic.js` (`setAim()` stays only so an attempt saved while a lens aimed the crew, 27nov to 1dec, plays back the same) |
 | What shows first: on a slow connection the pads and crew are drawn before the 3D library (three.js, most of the download) arrives, with an outline where the sculpture will stand; a tap sends nobody and the rules wait until it is drawn | `loadStage()` and the stand-in `stage` in `js/main.js`, `.loading` in `css/game.css`, the `modulepreload` list in `index.html` |
 | Turning and tilting by hand, and the screen following the rules' view | `js/view.js` (`TURN_PX`, `TILT_PX`, `FLING`, `REST`, `SWING_GLIDE`), wired in the view section of `js/main.js`; the sculpture's own turn, the camera's range and how long crew wait before the camera looks around are `TURN`, `PITCH_MIN`/`PITCH_MAX`, `SEEK`, `LOOK` and `STALL` in `js/logic.js` |
 
@@ -196,7 +202,7 @@ knowing only what the screen shows (every line, through the preview, and a "?" a
 it reaches the front), and a *greedy* player that sends any crew member that can shoot right
 now. A level is right when the planning player wins it with a line that also wins when the
 sends overlap in time (played 0, 150, 300 and 600 ms apart with the game's landing pause and the
-game's own clock, the 3x speed-up included, shots still in the air, each tap at its real time,
+game's own clock, the 4x speed-up included, shots still in the air, each tap at its real time,
 between two ticks when that is when it falls: `playLine()` on `onClock()`),
 and the greedy player wins about as often as the level's `greedy` band says. Beside it: a *hasty
 greedy* player, tapping whatever is ready every 150 ms (it may win at most 10 points more than
