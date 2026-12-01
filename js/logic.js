@@ -142,16 +142,14 @@ export function makeBoard(model) {
     sx, sy, sz, cells, palette,
     order: targetOrder(sx, sy, sz), zob: zobrist(cells.length), h1: 0, h2: 0,
     out: new Uint8Array(cells.length), taken: new Uint8Array(cells.length), side: new Uint8Array(cells.length),
-    qKey: new Int32Array(cells.length).fill(-1), qBlock: new Int32Array(cells.length),
-    fKey: new Int32Array(cells.length).fill(-1), fN: new Uint8Array(cells.length), fBlock: new Int32Array(cells.length * F_KEEP), fRev: new Int32Array(cells.length),
-    sKey: new Int32Array(cells.length).fill(-1), sN: new Uint8Array(cells.length), sBlock: new Int32Array(cells.length * F_KEEP), sRev: new Int32Array(cells.length),
+    ...sightCaches(cells.length, n),
     reachR, topY,
     remaining: new Int32Array(n),
     exposed: Array.from({ length: n }, () => new Set()),
     total: 0, cleared: 0,
     tick: 0, flying: [],
     yaw: START_YAW, pitch: START_PITCH, spin: TURN, home: START_PITCH,
-    rev: 0, quiet: 0, aimKey: new Float64Array(n).fill(-1), aimCell: new Int32Array(n),
+    rev: 0, quiet: 0,
     // Where a finger aims the crew ([u, v] in aim points, setAim()), null with no finger down; aimGen
     // counts its changes, so what target() kept for the last aim is not used for the next.
     aimAt: null, aimGen: 0,
@@ -186,16 +184,35 @@ export function makeBoard(model) {
   return st;
 }
 
-export function cloneBoard(st) {
+// What the board keeps of what the camera saw, per cube and per colour: answers worked out once and
+// kept (plainView, faceView, shows, target), never anything the rules decide by. A board made
+// afresh, or one an undo brings back, starts with none and works them out again as asked.
+function sightCaches(cells, colours) {
+  return {
+    qKey: new Int32Array(cells).fill(-1), qBlock: new Int32Array(cells),
+    fKey: new Int32Array(cells).fill(-1), fN: new Uint8Array(cells), fBlock: new Int32Array(cells * F_KEEP), fRev: new Int32Array(cells),
+    sKey: new Int32Array(cells).fill(-1), sN: new Uint8Array(cells), sBlock: new Int32Array(cells * F_KEEP), sRev: new Int32Array(cells),
+    aimKey: new Float64Array(colours).fill(-1), aimCell: new Int32Array(colours),
+  };
+}
+
+// A copy of the board. `lean` leaves out what the camera saw (sightCaches): the copy an undo keeps
+// of the board before each send is about a twentieth of a whole one on a big sculpture (7dec: a
+// whole copy per send, half a megabyte on the teapot, kept for every level left half-played this
+// visit, grew the page by tens of megabytes an hour). warm() gives a lean copy its caches back.
+export function cloneBoard(st, lean = false) {
+  const sight = lean ? sightCaches(0, 0) : !st.qKey.length && st.cells.length ? sightCaches(st.cells.length, st.palette.length) : {
+    qKey: Int32Array.from(st.qKey), qBlock: Int32Array.from(st.qBlock),
+    fKey: Int32Array.from(st.fKey), fN: Uint8Array.from(st.fN), fBlock: Int32Array.from(st.fBlock), fRev: Int32Array.from(st.fRev),
+    sKey: Int32Array.from(st.sKey), sN: Uint8Array.from(st.sN), sBlock: Int32Array.from(st.sBlock), sRev: Int32Array.from(st.sRev),
+    aimKey: Float64Array.from(st.aimKey), aimCell: Int32Array.from(st.aimCell),
+  };
   return {
     ...st,
     cells: Uint8Array.from(st.cells),
     out: Uint8Array.from(st.out),
     taken: Uint8Array.from(st.taken), side: Uint8Array.from(st.side),
-    qKey: Int32Array.from(st.qKey), qBlock: Int32Array.from(st.qBlock),
-    fKey: Int32Array.from(st.fKey), fN: Uint8Array.from(st.fN), fBlock: Int32Array.from(st.fBlock), fRev: Int32Array.from(st.fRev),
-    sKey: Int32Array.from(st.sKey), sN: Uint8Array.from(st.sN), sBlock: Int32Array.from(st.sBlock), sRev: Int32Array.from(st.sRev),
-    aimKey: Float64Array.from(st.aimKey), aimCell: Int32Array.from(st.aimCell),
+    ...sight,
     memo: null, memoRev: -1,
     remaining: Int32Array.from(st.remaining),
     exposed: st.exposed.map(s => new Set(s)),
@@ -203,6 +220,12 @@ export function cloneBoard(st) {
     columns: st.columns.map(col => col.map(s => ({ ...s }))),
     slots: st.slots.map(s => (s ? { ...s } : null)),
   };
+}
+
+// A lean copy (cloneBoard) made whole again: what the camera saw is worked out afresh as asked.
+export function warm(st) {
+  if (!st.qKey.length && st.cells.length) Object.assign(st, sightCaches(st.cells.length, st.palette.length), { memo: null, memoRev: -1 });
+  return st;
 }
 
 // The outside air reaches cell i: a cube there is now on the outside; an empty cell becomes air.
@@ -824,10 +847,7 @@ function swingView(st) {
   if (st.swingMiss === swingKey(st)) return null;
   for (const need of [FACE_NEED, 0, 1]) {
     const v = viewShowing(st, need);
-    if (!v) continue;
-    st.yaw = v[0]; st.pitch = v[1]; st.seekH = v[1]; st.hold = FLIGHT;
-    if (need === 1) st.sliver = true;
-    return;
+    if (v) return [v[0], v[1], need === 1];
   }
   return MISS;
 }
@@ -1037,7 +1057,7 @@ export class Attempt {
 
   // Sends the front of line `col` the way deploy() does; null when it cannot go.
   send(col, land = 0) {
-    const copy = cloneBoard(this.board);
+    const copy = cloneBoard(this.board, true); // the undo's copy, lean: warm() when it comes back
     const d = deploy(this.board, col, land);
     if (!d) return null;
     this.before.push(copy);
@@ -1068,7 +1088,7 @@ export class Attempt {
   // The view goes back with it; the game sets the view the player has now again (view()).
   undo() {
     if (!this.before.length) return false;
-    this.board = this.before.pop();
+    this.board = warm(this.before.pop());
     this.sends.pop();
     this.checks.pop();
     this.views.length = this.marks.pop();

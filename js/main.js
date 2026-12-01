@@ -72,7 +72,7 @@ if (Number.isNaN(current)) current = 0;
 // (onSend()), so no cube goes before it can be seen.
 let stage = {
   shown: 0, load(...a) { this.loaded = a; }, setView(...v) { this.view = v; },
-  update() {}, resize() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {},
+  update() {}, resize() {}, measure() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {}, renderer: null,
   // The lens: no finger aims and no lens shows until the sculpture is drawn.
   aimOf: () => null, lensAt() {}, setAims() {}, hideLens() {}, lens: null, aimRings: [],
 };
@@ -1281,6 +1281,22 @@ window.crumble = {
   get sends() { return att.sends.length; }, get undos() { return att.undos; },
   get clean() { return !!(cleanMask & bit(current)); }, get stars() { return bestStars[current]; }, get speed() { return speed; },
   get drawn() { return { shots: fx.shots.length, cubes: stage.shown }; },
+  // What the page holds on to, for the long-play check (tools/soak.mjs): levels kept, undo copies,
+  // effects alive, and three.js's own counts.
+  get held() {
+    const gl = stage.renderer?.info;
+    return {
+      kept: kept.size, before: att.before.length, views: att.views.length, leavers: leavers.size, forecasts: fcKinds.size, fates: fates.size,
+      fx: { shots: fx.shots.length, rings: fx.rings.length, confetti: fx.confetti.length, flashes: fx.flashAt.size },
+      gl: gl && { geometries: gl.memory.geometries, textures: gl.memory.textures, programs: gl.programs?.length ?? 0, calls: gl.render.calls, triangles: gl.render.triangles },
+    };
+  },
+  get view() { return { yaw: st.yaw, pitch: st.pitch, spin: st.spin, hand: look.hand, shown: [look.yaw, look.pitch] }; },
+  // Where a finger aims (the rules' st.aimAt), the lens on screen, the cubes the crew would hit with
+  // where each shows on the page, and how many rings the lens draws.
+  get aim() {
+    return { at: st.aimAt, finger: aimFinger, lens: stage.lens && { ...stage.lens }, targets: padTargets().map(i => ({ cell: i, ...stage.screen(i) })), rings: stage.aimRings.filter(m => m.visible).length };
+  },
   snapshot,
   start: n => start(n, true), send: onSend, undo, checkForUpdate,
 };
