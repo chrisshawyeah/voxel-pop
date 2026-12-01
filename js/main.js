@@ -207,6 +207,7 @@ function syncAddress(kept) {
 // `fresh` starts from scratch and forgets the level's saved attempt (the level's name, out of room
 // with nothing to undo); otherwise a level left half-played comes back as it was.
 function start(n, fresh = false) {
+  if (state === 'gone') return; // a new version is loading the level it was given: the next level due after a win does not change that
   n = Math.round(Number(n));
   n = Number.isFinite(n) ? ((n % LEVELS.length) + LEVELS.length) % LEVELS.length : 0; // the arrows wrap around
   if (att && n !== current) saveAttempt(); // the level being left is kept as it is now
@@ -616,10 +617,10 @@ function showReach() {
 // Shows what sending line ci would do on its front (-1: on none). `hold` when a touch held it: that
 // is the player using the preview, so the marks can go (HOLD). A mouse over a front or keyboard
 // focus on it counts too once the words have been up HOLD_MS. Either counts only when it showed a
-// real forecast (realPreview): the page in view, a level being played and a free pad, so the words
-// said what the send would do, not "no free pad".
+// real forecast (realPreview): the page in view and not covered by every level, a level being played
+// and a free pad, so the words said what the send would do, not "no free pad".
 let seenTimer = 0;
-const realPreview = ci => state === 'play' && document.visibilityState === 'visible' && forecastFor(ci) !== null;
+const realPreview = ci => state === 'play' && document.visibilityState === 'visible' && !levelsBox.open && forecastFor(ci) !== null;
 function inspect(ci, hold = false) {
   if (ci >= 0 && (state !== 'play' && state !== 'jam')) ci = -1;
   clearTimeout(seenTimer);
@@ -1288,16 +1289,30 @@ function renderLevels() {
   }).join('');
   renderMoreGames();
 }
+let levelsAt = 0; // when the page last opened (performance.now()): the rules wait from then until it shuts
 function openLevels() {
   if (state === 'gone' || levelsBox.open) return;
   closePreview(); inspect(-1);
+  clearTimeout(holdTimer); // a touch resting on a front under the page never lifts there: its hold never shows
   renderLevels();
   levelsBox.showModal();
+  levelsAt = performance.now();
   teach(); // a lesson under the page stops counting until the ticks come back
   const here = levelsBox.querySelector('.lv[aria-current]');
   here?.focus({ preventScroll: true });
   here?.scrollIntoView({ block: 'nearest' });
 }
+// However the page shuts (a tile, Restart, Close, Escape), what waited for it goes on at once, even
+// with the sculpture still loading (no ticks yet): a lesson on screen counts again, and a new version
+// loads if nothing is lost by it now. A crew member asleep since before it opened has slept no longer
+// for it, since the rules waited too (the parking lesson's half a second, teach()).
+function levelsClosed() {
+  const paused = performance.now() - levelsAt;
+  for (const p of padState) if (p && p.since < levelsAt) p.since += paused;
+  teach();
+  loadNewBuildWhenFree();
+}
+levelsBox.addEventListener('close', levelsClosed);
 const closeLevels = () => { if (levelsBox.open) levelsBox.close(); };
 // A tile: the level being played goes on as it is; any other starts, as the arrows start it.
 function pickLevel(n) {

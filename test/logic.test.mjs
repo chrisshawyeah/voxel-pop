@@ -1035,17 +1035,25 @@ test('the hold lesson is learned only from a forecast really shown', () => {
   // page in view, a level being played and a free pad: a preview that said "no free pad" does not.
   const page = ({ state = 'play', free = true }) => new Function('env', `
     const state = ${JSON.stringify(state)}, HOLD = 8, HOLD_MS = 300, st = {};
-    let taught = 0, inspecting = -1, seenTimer = 0;
+    let taught = 0, inspecting = -1, seenTimer = 0, holdTimer = 0, held = false, levelsAt = 0;
     const document = { get visibilityState() { return env.hidden ? 'hidden' : 'visible'; } };
     const forecastFor = () => (${free} ? { finishes: true, left: 0, strands: [] } : null);
     const learnHold = () => { env.learned++; taught |= HOLD; };
-    const showReach = () => {};
+    const showReach = () => { env.inspecting = inspecting; };
+    const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
+    const closePreview = () => {}, renderLevels = () => {}, teach = () => {};
     const timers = [];
     const setTimeout = fn => timers.push(fn);
     const clearTimeout = k => { if (k) timers[k - 1] = null; };
     ${mainPart('realPreview')}
     ${mainPart('inspect')}
+    ${mainPart('frontEvents')}
+    ${mainPart('openLevels')}
+    const front = {};
+    frontEvents({ addEventListener: (type, fn) => { front[type] = fn; } }, 0);
     env.later = () => timers.splice(0).forEach(fn => fn && fn());
+    env.touch = () => front.pointerdown({ pointerType: 'touch' });
+    env.openLevels = openLevels;
     return inspect;
   `);
   const learned = (setup, act) => { const env = { learned: 0, hidden: false }; act(page(setup)(env), env); return env.learned; };
@@ -1057,6 +1065,13 @@ test('the hold lesson is learned only from a forecast really shown', () => {
   assert.equal(learned({ free: false }, (inspect, env) => { inspect(0); env.later(); }), 0, 'a hover that showed "no free pad" does not');
   assert.equal(learned({}, (inspect, env) => { inspect(0); env.hidden = true; env.later(); }), 0, 'nor one whose 300 ms ran out on a hidden page');
   assert.equal(learned({}, (inspect, env) => { inspect(0); inspect(-1); env.later(); }), 0, 'nor one left before 300 ms');
+  assert.equal(learned({}, (inspect, env) => { env.openLevels(); inspect(0, true); }), 0, 'nor one with every level shown over the game');
+  // A touch resting on a front as every level opens over it (a second finger on the level's name)
+  // never lifts there, since the page makes the game inert: its 300 ms run out behind the page.
+  const env = { learned: 0, hidden: false, inspecting: -1 };
+  page({})(env);
+  env.touch(); env.openLevels(); env.later();
+  assert.deepEqual([env.learned, env.inspecting], [0, -1], 'that hold neither teaches it nor opens a preview behind the page');
 });
 
 test('the stand-in stage answers everything the game asks of the stage before it arrives', () => {
@@ -1199,31 +1214,41 @@ test('a tile starts its level as the arrows do, the one being played goes on, an
   assert.match(mainSrc, /if \(state === 'play' && stageReady && !levelsBox\.open\) tick\(dt\);/, 'the rules wait while the page is open');
   // Every tile and button on the page is at least 44 px each way (the tiles are as wide as a
   // quarter of a phone 390 px wide, less the gaps: 85 px).
-  // Every rule that names the selector counts, alone or in a list, inside @media too, and a size
-  // that is not in px (0, auto, rem) counts as too small (NaN).
-  const px = (css, sel, prop) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/^\s*([^{}]+?)\s*\{([^{}]*)\}/gm)]
-    .filter(m => m[1].split(',').some(s => s.trim() === sel))
+  // Every rule that names the selector counts, alone or in a list, inside @media too (on its own
+  // line or not), and so does one that names it with more on the same element ([aria-current],
+  // :hover); a size that is not in px (0, auto, rem) counts as too small (NaN).
+  const px = (css, sel, prop) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+?)\s*\{([^{}]*)\}/g)]
+    .filter(m => m[1].split(',').some(s => s.trim().startsWith(sel) && /^([.:[#][^\s>+~]*)?$/.test(s.trim().slice(sel.length))))
     .flatMap(m => [...m[2].matchAll(new RegExp(`(?:^|[\\s;])${prop}\\s*:\\s*([^;]+)`, 'g'))].map(d => d[1].trim()))
     .map(v => (/^\d+(\.\d+)?px$/.test(v) ? parseFloat(v) : NaN));
-  for (const shrink of ['.levels .lv { min-height: 0; }', '.levels .game, .levels .lv { min-height: 32px; }', '.levels .lv { min-height: 2rem; }']) {
-    assert.ok(!px(`.levels .lv { min-height: 98px; }\n@media (max-height: 700px) {\n  ${shrink}\n}\n`, '.levels .lv', 'min-height').every(v => v >= 44), `the check sees ${shrink}`);
+  for (const shrink of ['.levels .lv { min-height: 0; }', '.levels .game, .levels .lv { min-height: 32px; }', '.levels .lv { min-height: 2rem; }', '.levels .lv[aria-current] { min-height: 32px; }']) {
+    for (const css of [`.levels .lv { min-height: 98px; }\n@media (max-height: 700px) {\n  ${shrink}\n}\n`, `.levels .lv { min-height: 98px; }\n@media (max-height: 700px) { ${shrink} }\n`]) {
+      assert.ok(!px(css, '.levels .lv', 'min-height').every(v => v >= 44), `the check sees ${shrink} in ${JSON.stringify(css)}`);
+    }
   }
+  assert.deepEqual(px('.levels .lv .tag { min-height: 11px; }\n.levels .lvx { min-height: 11px; }\n.levels .lv { min-height: 98px; }\n', '.levels .lv', 'min-height'), [98], 'not what is inside a tile, nor another class');
   const css = readFileSync(new URL('../css/game.css', import.meta.url), 'utf8');
   for (const [sel, prop] of [['.levels .close', 'width'], ['.levels .close', 'height'], ['.levels .lv', 'min-height'], ['.levels .game', 'min-height'], ['.levels .restart', 'min-height']]) {
     const sizes = px(css, sel, prop);
     assert.ok(sizes.length && sizes.every(v => v >= 44), `${sel} ${prop}: ${sizes.join(', ')} px`);
   }
+  // The page scrolls the level being played into view as it opens: with room above the tile for its
+  // "Playing" tag, which sits above the tile's top edge.
+  const above = -Number(/\.levels \.tag \{[^}]*\btop: (-?\d+)px/.exec(css)[1]);
+  const room = px(css, '.levels .lv', 'scroll-margin-top');
+  assert.ok(above > 0 && room.length && room.every(v => v >= above), `room for the tag ${above} px above a tile: ${room.join(', ')} px`);
 });
 
 test('a win with every level showing: the next level waits for the page to close, and a tile or Restart there starts its own (6dec)', () => {
   // win() from js/main.js on a stand-in page: level 3 is won and its NEXT_AFTER runs out with the
   // page shut or open; then the page is closed, a tile picked or Restart tapped. The page's close
-  // event comes after the click that closed it (fire()), as a browser sends it.
-  const play = act => {
+  // event comes after the click that closed it (fire()), as a browser sends it. With a new version
+  // found (newBuild), a level start reloads the page to that level instead (reloadAt()).
+  const play = (act, newBuild = '') => {
     const env = { starts: [], timers: [], heard: [], fired: [] };
-    const page = new Function('env', `
-      let state = 'play', gen = 1, current = 2, clearedMask = 0, cleanMask = 0;
-      const noop = () => {}, att = { undos: 1 }, wonOn = [], bestStars = [0, 0, 0, 0, 0, 0], LEVELS = bestStars.map(() => ({ name: 'L' }));
+    const page = new Function('env', 'newBuild', `
+      let state = 'play', gen = 1, current = 2, clearedMask = 0, cleanMask = 0, att = { undos: 1 }, L, jamClock = 0, winClock = 0, clock = 0, partyTimer = 0;
+      const noop = () => {}, wonOn = [], bestStars = [0, 0, 0, 0, 0, 0], LEVELS = bestStars.map(() => ({ name: 'L' }));
       const LAST = 5, ALL = 63, NEXT_AFTER = 2400, PRINTS_KEY = 'p', CLEARED_KEY = 'c', CLEAN_KEY = 'k', STARS_KEY = 's', SAVE_KEY = 'v';
       const $ = () => ({}), store = { set: noop }, stage = { finale: noop }, fx = { party: noop }, buzz = { tick: noop }, sound = { win: noop };
       const closePreview = noop, inspect = noop, teach = noop, forgetAttempt = noop, shapeOf = noop, showStar = noop, sayWon = noop, ending = noop;
@@ -1233,7 +1258,13 @@ test('a win with every level showing: the next level waits for the page to close
         close() { this.open = false; env.fired.push(...env.heard.splice(0)); },
         addEventListener(type, fn, o) { if (type === 'close' && o.once) env.heard.push(fn); },
       };
-      const start = (n, fresh = false) => { gen++; current = n; state = 'play'; env.starts.push(fresh ? [n, 'fresh'] : [n]); };
+      const R = { Attempt: class {} }, buildLevel = () => ({}), savedAttempt = () => null, saveAttempt = noop, syncAddress = noop;
+      const lessonBreak = noop, showBoard = noop, lookAtBoard = noop, say = noop;
+      const reloadAt = n => { state = 'gone'; env.starts.push([n, 'reload']); return true; };
+      // start() from js/main.js; a level it really starts (gen moves on) is noted.
+      ${mainPart('start')}
+      const startLevel = start;
+      start = (n, fresh = false) => { const g = gen; startLevel(n, fresh); if (gen !== g) env.starts.push(fresh ? [n, 'fresh'] : [n]); };
       ${mainPart('win')}
       ${mainPart('closeLevels')}
       ${mainPart('pickLevel')}
@@ -1241,7 +1272,7 @@ test('a win with every level showing: the next level waits for the page to close
         win, open: () => levelsBox.showModal(), close: closeLevels, pick: pickLevel, restart: () => { closeLevels(); start(current, true); },
         later: () => env.timers.splice(0).forEach(fn => fn()), fire: () => env.fired.splice(0).forEach(fn => fn()),
       };
-    `)(env);
+    `)(env, newBuild);
     page.win();
     act(page);
     return env.starts;
@@ -1252,34 +1283,51 @@ test('a win with every level showing: the next level waits for the page to close
   assert.deepEqual(play(p => { p.open(); p.later(); p.restart(); p.fire(); }), [[2, 'fresh']], 'Restart: the level just won, from scratch');
   assert.deepEqual(play(p => { p.open(); p.later(); p.pick(5); p.fire(); }), [[5]], 'a tile: its level');
   assert.deepEqual(play(p => { p.open(); p.pick(5); p.later(); }), [[5]], 'a tile before the time ran out: its level');
+  // Once the page is reloading to the level chosen, the next level due after the win does not
+  // change which level it comes back on.
+  assert.deepEqual(play(p => { p.open(); p.later(); p.restart(); p.fire(); }, 'v2'), [[2, 'reload']], 'a new version: Restart reloads to the level just won');
+  assert.deepEqual(play(p => { p.open(); p.later(); p.pick(5); p.fire(); }, 'v2'), [[5, 'reload']], 'a new version: a tile reloads to its level');
+  assert.deepEqual(play(p => { p.open(); p.pick(5); p.later(); }, 'v2'), [[5, 'reload']], 'and a tile before the time ran out too');
   assert.doesNotMatch(mainPart('start'), /renderLevels/, 'a level start never redraws the tiles under the player, so the focus stays on its tile');
 });
 
 test('a lesson covered by every level does not count as seen: it stops counting while the page is open (6dec)', () => {
-  // teach() and openLevels() from js/main.js on a stand-in page: on level 1 the tick lesson shows
-  // for 1 s, every level shows over it for 5 s, then the page closes and the ticks run again.
-  const env = { now: 1000, learned: 0 };
-  const page = new Function('env', `
-    const performance = { now: () => env.now }, document = { visibilityState: 'visible' };
-    const state = 'play', current = 0, TEACH_UNTIL = 2, SENT = 1, PARK = 2, TICK_SEEN = 4, HOLD = 8, LESSON_MS = 2500;
-    const HINT_SEND = 'send', HINT_TICK = 'tick', HINT_PARK = 'park', HINT_HOLD = 'hold';
-    const att = { sends: [[0, 0]] }, padState = [], els = { hint: {}, banner: { hidden: true } }, $ = id => els[id];
-    let taught = SENT, tickShown = -1, lesson = null, hintOn = 0;
-    const learn = what => { taught |= what; env.learned |= what; };
-    const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
-    const closePreview = () => {}, inspect = () => {}, renderLevels = () => {};
-    ${mainPart('countHint')}
-    ${mainPart('teach')}
-    ${mainPart('openLevels')}
-    return { teach, openLevels, close: () => { levelsBox.open = false; }, get shown() { return tickShown; } };
-  `)(env);
-  page.teach(); env.now = 2000; page.teach();
-  page.openLevels(); env.now = 7000;
-  page.close(); page.teach();
+  // teach(), openLevels() and levelsClosed() from js/main.js on a stand-in page: on level 1 the tick
+  // lesson shows for 1 s, every level shows over it for 5 s, then the page closes. The ticks (and
+  // their teach()) come back 1.6 s later, when the sculpture has loaded.
+  const lessons = (taught, pads) => {
+    const env = { now: 1000, learned: 0 };
+    const page = new Function('env', 'taughtBefore', 'padState', `
+      const performance = { now: () => env.now }, document = { visibilityState: 'visible' };
+      const state = 'play', current = 0, TEACH_UNTIL = 2, SENT = 1, PARK = 2, TICK_SEEN = 4, HOLD = 8, LESSON_MS = 2500;
+      const HINT_SEND = 'send', HINT_TICK = 'tick', HINT_PARK = 'park', HINT_HOLD = 'hold';
+      const att = { sends: [[0, 0]] }, els = { hint: {}, banner: { hidden: true } }, $ = id => els[id];
+      let taught = taughtBefore, tickShown = -1, lesson = null, hintOn = 0, holdTimer = 0, levelsAt = 0;
+      const learn = what => { taught |= what; env.learned |= what; };
+      const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
+      const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, loadNewBuildWhenFree = () => {};
+      ${mainPart('countHint')}
+      ${mainPart('teach')}
+      ${mainPart('openLevels')}
+      ${mainPart('levelsClosed')}
+      return { teach, openLevels, close: () => { levelsBox.open = false; levelsClosed(); }, get shown() { return tickShown; }, get hint() { return els.hint._text; } };
+    `)(env, taught, pads);
+    page.teach(); env.now = 2000; page.teach();
+    page.openLevels(); env.now = 7000;
+    page.close();
+    return { page, env };
+  };
+  const { page, env } = lessons(1, []);
   assert.equal(page.shown, 1000, 'on screen 1 s, not the 5 s under the page');
   assert.equal(env.learned, 0, 'so not learned');
   env.now = 8600; page.teach();
-  assert.equal(env.learned, 4, 'learned once it has been on screen 2.5 s');
+  assert.equal(env.learned, 4, 'learned once it has been on screen 2.5 s, counting from the page closing');
+  // The parking lesson waits for a crew member asleep half a second of play: one asleep from 1.8 s
+  // has slept 0.2 s when the page opens over it, and still 0.2 s when it closes.
+  const park = lessons(1 | 4, [{ who: 7, awake: false, parks: 0, since: 1800 }]);
+  assert.equal(park.page.hint, '', 'asleep 0.2 s of play, not 5.2 s: no lesson yet');
+  park.env.now = 7300; park.page.teach();
+  assert.equal(park.page.hint, 'park', 'the lesson once it has slept 0.5 s of play');
 });
 
 test('a new version does not load while every level shows: the page is in use (6dec)', () => {
@@ -1292,6 +1340,24 @@ test('a new version does not load while every level shows: the page is in use (6
     assert.ok(free(false, state), `${state}, with nothing to lose: it loads`);
     assert.ok(!free(true, state), `${state}, with every level showing: it waits`);
   }
+  // Found while the page is open, it loads as the page shuts with no level started (Close, Escape,
+  // the tile of the level being played): levelsClosed() from js/main.js, run on every close.
+  assert.match(mainSrc, /^levelsBox\.addEventListener\('close', levelsClosed\);$/m, 'however the page shuts');
+  const env = { loads: 0 };
+  const page = new Function('env', `
+    const newBuild = 'v2', state = 'play', att = { sends: [], undos: 0 }, levelsBox = { open: true }, reopenedAt = 0, touchedAt = 0;
+    const padState = [], teach = () => {};
+    let levelsAt = 0;
+    ${mainPart('untouched')}
+    ${mainPart('free')}
+    const loadNewBuildWhenFree = () => { if (free()) env.loads++; };
+    ${mainPart('levelsClosed')}
+    return { found: loadNewBuildWhenFree, close: () => { levelsBox.open = false; levelsClosed(); } };
+  `)(env);
+  page.found();
+  assert.equal(env.loads, 0, 'found with the page open: it waits');
+  page.close();
+  assert.equal(env.loads, 1, 'and loads as the page shuts');
 });
 
 test('under every level nothing moves or is drawn, and no confetti piles up behind it (6dec)', () => {
