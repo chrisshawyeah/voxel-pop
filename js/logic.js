@@ -28,10 +28,15 @@
 export const START_SLOTS = 5; // launch pads, unless the level says otherwise (pads: in levels.js)
 export const FLIGHT = 9;      // ticks from a shot leaving its pad to landing (9 x 1/30 s = 0.3 s)
 export const FAST = 3;        // how much faster the ticks run while there is nothing to send (pace)
+// A crew member fires one shot a tick on a sculpture of up to VOLLEY_CUBES cubes, and one more for
+// every VOLLEY_CUBES more (rounded), so a sculpture ten times the size still plays in about the same
+// time: each shot still takes one cube the camera sees, the nearest first.
+export const VOLLEY_CUBES = 1300;
+export const volleyFor = total => Math.max(1, Math.round(total / VOLLEY_CUBES));
 // Which version of these rules a saved attempt was played under (js/main.js keeps it with the
 // save). Add one whenever a change here makes the same sends end on a different board, so a level
 // left half-played under the old rules starts again instead of coming back wrong.
-export const RULES = 10;
+export const RULES = 11;
 // The view (see the top of this file). A turn of the sculpture is YAW_STEPS steps; on its own it
 // turns TURN steps a tick (about 0.41 radians a second, a turn in 15 seconds at normal speed). The
 // camera looks from PITCH_MIN to PITCH_MAX radians above level in PITCH_STEPS steps: from well
@@ -141,10 +146,13 @@ export function makeBoard(model) {
     sx, sy, sz, cells, palette,
     order: targetOrder(sx, sy, sz), zob: zobrist(cells.length), h1: 0, h2: 0,
     out: new Uint8Array(cells.length), taken: new Uint8Array(cells.length), side: new Uint8Array(cells.length),
-    qKey: new Int32Array(cells.length).fill(-1), qBlock: new Int32Array(cells.length),
-    fKey: new Int32Array(cells.length).fill(-1), fN: new Uint8Array(cells.length), fBlock: new Int32Array(cells.length * F_KEEP), fRev: new Int32Array(cells.length),
-    sKey: new Int32Array(cells.length).fill(-1), sN: new Uint8Array(cells.length), sBlock: new Int32Array(cells.length * F_KEEP), sRev: new Int32Array(cells.length),
+    // What the sight checks found for each cube in this view (plainView(), faceView(), shows()):
+    // made the first time they are asked (sightCaches()), never copied with the board.
+    qKey: null,
     reachR, topY,
+    // How many shots a crew member fires a tick (volleyFor()): more on a bigger sculpture, so a
+    // level takes about as long to play whatever its size.
+    volley: volleyFor(0),
     remaining: new Int32Array(n),
     exposed: Array.from({ length: n }, () => new Set()),
     total: 0, cleared: 0,
@@ -163,6 +171,7 @@ export function makeBoard(model) {
   for (let i = 0; i < cells.length; i++) {
     if (cells[i]) { st.remaining[cells[i] - 1]++; st.total++; }
   }
+  st.volley = volleyFor(st.total);
   // The first cube along every line, from every side.
   for (let s = 0; s < SIDES; s++) {
     const [dx, dy, dz] = SIDE_N[s];
@@ -191,11 +200,10 @@ export function cloneBoard(st) {
     cells: Uint8Array.from(st.cells),
     out: Uint8Array.from(st.out),
     taken: Uint8Array.from(st.taken), side: Uint8Array.from(st.side),
-    qKey: Int32Array.from(st.qKey), qBlock: Int32Array.from(st.qBlock),
-    fKey: Int32Array.from(st.fKey), fN: Uint8Array.from(st.fN), fBlock: Int32Array.from(st.fBlock), fRev: Int32Array.from(st.fRev),
-    sKey: Int32Array.from(st.sKey), sN: Uint8Array.from(st.sN), sBlock: Int32Array.from(st.sBlock), sRev: Int32Array.from(st.sRev),
+    qKey: null, qBlock: null, fKey: null, fN: null, fBlock: null, fRev: null, sKey: null, sN: null, sBlock: null, sRev: null, fMore: null, sMore: null,
     aimKey: Float64Array.from(st.aimKey), aimCell: Int32Array.from(st.aimCell),
-    memo: null, memoRev: -1,
+    memo: null, memoRev: -1, aimLists: [],
+    power: st.power ? { ...st.power } : null,
     remaining: Int32Array.from(st.remaining),
     exposed: st.exposed.map(s => new Set(s)),
     flying: st.flying.slice(),
@@ -214,9 +222,12 @@ function reach(st, i) {
   return true;
 }
 
-// Cube i of colour c joins the cubes a crew member of that colour may pick.
+// Cube i of colour c joins the cubes a crew member of that colour may pick (and, once that colour's
+// cubes have been put in order for an aim, it is put in its place there the next time one is
+// picked: aimList()).
 function list(st, c, i) {
   st.exposed[c].add(i);
+  if (st.aimLists && st.aimLists[c]) st.aimLists[c].fresh.push(i);
 }
 
 // Cell i has just become outside air: it opens the cubes beside it, and the air runs on into any
@@ -371,12 +382,27 @@ function sideMask(st) {
   return m;
 }
 
+// The sight checks' memory for each cell, made the first time a check runs on a board: a key (0
+// for none) saying which view and faces the answer is for, and the cubes that blocked its lines.
+// A copy of the board (cloneBoard()) starts with none, so the undo stack and the forecast's copies
+// of a big sculpture cost only its cubes, not this.
+function sightCaches(st) {
+  const n = st.cells.length;
+  Object.assign(st, {
+    qKey: new Int32Array(n), qBlock: new Int32Array(n),
+    fKey: new Int32Array(n), fN: new Uint8Array(n), fBlock: new Int32Array(n * F_KEEP), fRev: new Int32Array(n),
+    sKey: new Int32Array(n), sN: new Uint8Array(n), sBlock: new Int32Array(n * F_KEEP), sRev: new Int32Array(n),
+    fMore: new Map(), sMore: new Map(), // every blocking cube of a cube with more than F_KEEP of them
+  });
+}
+
 // The quick check (see SIDES above): kept per cube for this view and these sides; a clear line
 // stays clear, and a blocked one stays blocked while the cube that blocks it is there.
 function plainView(st, i, m) {
   const bits = st.side[i] & m;
   if (!bits) return false;
-  const key = viewKey(st) * 64 + bits;
+  if (!st.qKey) sightCaches(st);
+  const key = viewKey(st) * 64 + bits + 1;
   if (st.qKey[i] === key) {
     const b = st.qBlock[i];
     if (b < 0 || (b >= 0 && st.cells[b])) return b === -1;
@@ -429,8 +455,9 @@ const FACE_FACING = 0.3; // turned less than about 72 degrees from the camera: e
 // The points of a face whose lines to the camera are tried: its middle and near its four corners,
 // so a face half under a part that sticks out still counts.
 const FACE_POINTS = [[0, 0], [0.4, 0.4], [-0.4, 0.4], [0.4, -0.4], [-0.4, -0.4]];
-// How many of the cubes that blocked those lines a cube keeps; with more than that, it is looked
-// at again whenever any cube goes.
+// How many of the cubes that blocked those lines a cube keeps in place (each once); one with more
+// keeps them all in a list aside (st.fMore, st.sMore), so a hidden cube is looked at again only when
+// a cube that hid it goes.
 const F_KEEP = 8;
 function openFaces(st, i) {
   const { sx, sy, sz, cells, out } = st;
@@ -456,17 +483,20 @@ const FACE_NEED = 2;
 function faceView(st, i) {
   const open = openFaces(st, i);
   if (!open) return false;
+  if (!st.qKey) sightCaches(st);
   const need = st.sliver ? 1 : FACE_NEED;
-  const key = (viewKey(st) * 64 + open) * 2 + need - 1;
+  const key = (viewKey(st) * 64 + open) * 2 + need;
   const base = i * F_KEEP;
   if (st.fKey[i] === key) {
     const k = st.fN[i];
     if (k === 255) return true;
-    let still = k <= F_KEEP || st.fRev[i] === st.rev;
-    for (let q = 0; q < k && q < F_KEEP && still; q++) { const b = st.fBlock[base + q]; if (b >= 0 && !st.cells[b]) still = false; }
+    let still = true;
+    if (k > F_KEEP) { for (const b of st.fMore.get(i)) if (!st.cells[b]) { still = false; break; } }
+    else for (let q = 0; q < k && still; q++) { const b = st.fBlock[base + q]; if (b >= 0 && !st.cells[b]) still = false; }
     if (still) return false;
   }
   st.fKey[i] = key; st.fRev[i] = st.rev;
+  let more = null;
   const C = camPos(st), { sx, sy } = st;
   const cx = (i % sx) + 0.5, cy = (Math.floor(i / sx) % sy) + 0.5, cz = Math.floor(i / (sx * sy)) + 0.5;
   let k = 0;
@@ -484,11 +514,16 @@ function faceView(st, i) {
       const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
       const b = lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L);
       if (b === -1) { if (++clear >= need) { st.fN[i] = 255; return true; } continue; }
-      if (k < F_KEEP) st.fBlock[base + k] = b;
-      k++;
+      if (more) { if (!more.includes(b)) more.push(b); continue; }
+      let w = 0; // each blocking cube kept once
+      while (w < k && st.fBlock[base + w] !== b) w++;
+      if (w < k) continue;
+      if (k < F_KEEP) { st.fBlock[base + k] = b; k++; continue; }
+      more = Array.from(st.fBlock.subarray(base, base + F_KEEP)); more.push(b); k = F_KEEP + 1;
     }
   }
   st.fN[i] = k;
+  if (more) st.fMore.set(i, more);
   return false;
 }
 
@@ -507,12 +542,14 @@ const SHOW_GRID = 6, SHOW_MIN = 0.22, SHOW_FACING = 0.1; // a face turned up to 
 function shows(st, i) {
   const open = openFaces(st, i);
   if (!open) return false;
-  const key = viewKey(st) * 64 + open;
+  if (!st.qKey) sightCaches(st);
+  const key = viewKey(st) * 64 + open + 1;
   if (st.sKey[i] === key) {
     const k = st.sN[i], base = i * F_KEEP;
     if (k === 255) return true;
-    let still = k <= F_KEEP || st.sRev[i] === st.rev;
-    for (let q = 0; q < k && q < F_KEEP && still; q++) if (!st.cells[st.sBlock[base + q]]) still = false;
+    let still = true;
+    if (k > F_KEEP) { for (const b of st.sMore.get(i)) if (!st.cells[b]) { still = false; break; } }
+    else for (let q = 0; q < k && still; q++) if (!st.cells[st.sBlock[base + q]]) still = false;
     if (still) return false;
   }
   st.sKey[i] = key; st.sRev[i] = st.rev;
@@ -534,7 +571,7 @@ function showsAt(st, i, open, C, keep) {
     facing[f] = (n[0] * ox + n[1] * oy + n[2] * oz) / Math.hypot(ox, oy, oz);
     if (facing[f] > SHOW_FACING) most += facing[f];
   }
-  let share = 0, k = 0;
+  let share = 0, k = 0, more = null;
   for (let f = 0; f < 6 && most >= SHOW_MIN - 1e-9; f++) {
     if (!(open & (1 << f)) || facing[f] <= SHOW_FACING) continue;
     const n = FACE_N[f];
@@ -548,17 +585,18 @@ function showsAt(st, i, open, C, keep) {
       const b = lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L);
       if (b === -1) { clear++; continue; }
       most -= facing[f] / G;
-      if (!keep || k > F_KEEP) continue;
+      if (!keep) continue;
+      if (more) { if (!more.includes(b)) more.push(b); continue; }
       let q = 0;
       while (q < k && st.sBlock[base + q] !== b) q++;
       if (q < k) continue;
-      if (k < F_KEEP) st.sBlock[base + k] = b;
-      k++;
+      if (k < F_KEEP) { st.sBlock[base + k] = b; k++; continue; }
+      more = Array.from(st.sBlock.subarray(base, base + F_KEEP)); more.push(b); k = F_KEEP + 1;
     }
     share += (clear / G) * facing[f];
     if (share >= SHOW_MIN) { if (keep) st.sN[i] = 255; return true; }
   }
-  if (keep) st.sN[i] = k;
+  if (keep) { st.sN[i] = k; if (more) st.sMore.set(i, more); }
   return false;
 }
 
@@ -610,6 +648,57 @@ export function revealLone(st) {
   return lone;
 }
 
+// ---------- power-ups ----------
+// Every level gives the player one power-up (st.power = { kind, left }, from the level's `power` in
+// js/levels.js), to use once at any moment, out of room too; it does not carry over to the next
+// level. One kind per level, set by the level, so each level is one puzzle with one known tool, and
+// the tests can measure it with the tool and without (tools/players.mjs). The kinds:
+//   pad   one more launch pad, for the rest of the level (the sixth pad a store would sell)
+//   swap  the front crew member of a line trades places with the one behind it (a "?" behind it
+//         shows as it comes to the front, as deploy() shows one)
+//   lift  a crew member on a pad goes back to the front of the line it came from, with the shots it
+//         has left, and its pad is free (its shots already in the air still land)
+// A use is part of the attempt like a send ([-1, tick, arg] in its sends, Attempt.power()), so undo
+// takes it back (the power-up comes back with the board) and a saved attempt plays it again.
+export const POWERS = ['pad', 'swap', 'lift'];
+export const MAX_PADS = 6;
+
+// True when the board's power-up can be used now with `arg` (a line for swap, a pad for lift, -1
+// for pad).
+export function canPower(st, arg = -1) {
+  const p = st.power;
+  if (!p || !(p.left > 0) || !Number.isSafeInteger(arg)) return false;
+  if (p.kind === 'pad') return arg === -1 && st.slots.length < MAX_PADS && !isWon(st);
+  if (p.kind === 'swap') return arg >= 0 && arg < st.columns.length && st.columns[arg].length >= 2;
+  if (p.kind === 'lift') return arg >= 0 && arg < st.slots.length && !!st.slots[arg];
+  return false;
+}
+
+// Uses the board's power-up with `arg`. Returns what it did for the screen ({ kind, slot } for pad
+// and lift, { kind, line, revealed } for swap, with lift's `shooter`), or null when it cannot.
+export function usePower(st, arg = -1) {
+  if (!canPower(st, arg)) return null;
+  const p = st.power;
+  p.left--;
+  st.rev++;
+  if (p.kind === 'pad') {
+    st.slots.push(null);
+    return { kind: 'pad', slot: st.slots.length - 1 };
+  }
+  if (p.kind === 'swap') {
+    const col = st.columns[arg];
+    [col[0], col[1]] = [col[1], col[0]];
+    let revealed = null;
+    if (col[0].hidden) { col[0].hidden = false; revealed = col[0]; }
+    return { kind: 'swap', line: arg, revealed, lone: revealLone(st) };
+  }
+  const s = st.slots[arg];
+  st.slots[arg] = null;
+  const line = Number.isSafeInteger(s.home) && st.columns[s.home] ? s.home : 0;
+  st.columns[line].unshift({ ...s, land: 0 });
+  return { kind: 'lift', slot: arg, line, shooter: st.columns[line][0] };
+}
+
 // canReach: the crew member on this pad has something to hit once the camera sees it, landed
 // or not (what the screen shows as awake); canFire: it can shoot this tick (landed, and a cube of
 // its colour faces the camera now).
@@ -631,7 +720,7 @@ export function target(st, c) {
   // While the board and the aim stay as they are, the turning sculpture brings the same views round
   // again: what each colour can hit from each is kept until something on the board changes (st.rev)
   // or a finger aims somewhere else (st.aimGen).
-  if (st.memoRev !== st.rev || st.memoAim !== st.aimGen || !st.memo) { st.memo = new Map(); st.memoRev = st.rev; st.memoAim = st.aimGen; }
+  if (st.memoRev !== st.rev || st.memoAim !== st.aimGen || !st.memo) { if (st.memo) st.memo.clear(); else st.memo = new Map(); st.memoRev = st.rev; st.memoAim = st.aimGen; }
   if (st.aimSeen !== st.aimGen) { st.aimKey.fill(-1); st.aimSeen = st.aimGen; }
   const mk = (viewKey(st) * 2 + (st.sliver ? 1 : 0)) * 64 + c;
   const known = st.memo.get(mk);
@@ -646,29 +735,60 @@ export function target(st, c) {
 // a good part of the cube at a slant (seen() for any cube).
 const inSight = (st, i, m) => plainView(st, i, m) || faceView(st, i) || shows(st, i);
 
-// The cubes of colour c on the outside, nearest the aim first (aimDistance()); the first the camera
-// sees is the one. The nearest is almost always in sight, so the first few are found by looking
-// for the nearest of those left, and only a colour mostly out of sight is sorted in full.
-const QUICK_TRIES = 4;
+// The cubes of colour c on the outside, nearest the aim first (aimDistance(), then the lower cell);
+// the first the camera sees is the one. The order is kept for the view and the aim (aimList()), so a
+// pick costs only the cubes it passes over, however big the sculpture.
 function aim(st, c) {
-  const set = st.exposed[c];
-  if (!set.size) return -1;
-  const n = set.size, cells = new Int32Array(n), dist = new Float64Array(n);
-  let k = 0;
-  const frame = aimFrame(st);
-  for (const i of set) { cells[k] = i; dist[k] = aimDistance(st, i, frame); k++; }
-  const m = sideMask(st);
-  const before = (a, b) => dist[a] < dist[b] || (dist[a] === dist[b] && cells[a] < cells[b]);
-  for (let t = 0; t < QUICK_TRIES && t < n; t++) {
-    let best = t;
-    for (let q = t + 1; q < n; q++) if (before(q, best)) best = q;
-    if (best !== t) { [cells[t], cells[best]] = [cells[best], cells[t]]; [dist[t], dist[best]] = [dist[best], dist[t]]; }
-    if (inSight(st, cells[t], m)) return cells[t];
+  if (!st.exposed[c].size) return -1;
+  const L = aimList(st, c), set = st.exposed[c], m = sideMask(st), cells = L.cells;
+  let gone = 0;
+  for (let q = L.head; q < cells.length; q++) {
+    const i = cells[q];
+    if (!set.has(i)) { if (q === L.head) L.head++; else gone++; continue; } // taken or gone: it never comes back on this board
+    if (inSight(st, i, m)) { if (gone > 32) compact(st, L, c); return i; }
   }
-  if (n <= QUICK_TRIES) return -1;
-  const rest = Array.from({ length: n - QUICK_TRIES }, (_, q) => q + QUICK_TRIES).sort((a, b) => dist[a] - dist[b] || cells[a] - cells[b]);
-  for (const q of rest) if (inSight(st, cells[q], m)) return cells[q];
+  if (gone > 32) compact(st, L, c);
   return -1;
+}
+
+// Colour c's cubes on the outside in aim order for this view and aim: { view, gen, cells, dist,
+// head, fresh }. Made again when the view or the aim changes; a cube that comes onto the outside since is
+// put in its place (binary search); a cube taken or gone is dropped as aim() passes it (head) or,
+// when many have gone further in, all at once (compact()).
+function aimList(st, c) {
+  const view = viewKey(st);
+  if (!st.aimLists) st.aimLists = [];
+  let L = st.aimLists[c];
+  const frame = aimFrame(st);
+  if (!L || L.view !== view || L.gen !== st.aimGen) {
+    const set = st.exposed[c], n = set.size, idx = new Array(n), d = new Float64Array(n), cs = new Int32Array(n);
+    let k = 0;
+    for (const i of set) { cs[k] = i; d[k] = aimDistance(st, i, frame); idx[k] = k; k++; }
+    idx.sort((a, b) => d[a] - d[b] || cs[a] - cs[b]);
+    L = st.aimLists[c] = { view, gen: st.aimGen, cells: idx.map(q => cs[q]), dist: idx.map(q => d[q]), head: 0, fresh: [] };
+    return L;
+  }
+  if (L.fresh.length) {
+    const set = st.exposed[c];
+    for (const i of L.fresh) {
+      if (!set.has(i)) continue;
+      const di = aimDistance(st, i, frame);
+      let lo = L.head, hi = L.cells.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (L.dist[mid] < di || (L.dist[mid] === di && L.cells[mid] < i)) lo = mid + 1; else hi = mid;
+      }
+      if (L.cells[lo] === i) continue;
+      L.cells.splice(lo, 0, i); L.dist.splice(lo, 0, di);
+    }
+    L.fresh.length = 0;
+  }
+  return L;
+}
+function compact(st, L, c) {
+  const set = st.exposed[c], cells = [], dist = [];
+  for (let q = L.head; q < L.cells.length; q++) if (set.has(L.cells[q])) { cells.push(L.cells[q]); dist.push(L.dist[q]); }
+  L.cells = cells; L.dist = dist; L.head = 0;
 }
 
 // The camera's own frame for this step of the view, in the grid's frame: where it stands (camPos()),
@@ -821,8 +941,9 @@ function swing(st) {
 }
 
 // One tick: the sculpture turns by st.spin, the shots due now land (in the order they left), crew
-// still landing on a pad come one tick closer, then every pad that can fire sends one shot, pad by
-// pad from the left. Returns what happened, for the screen.
+// still landing on a pad come one tick closer, then every pad that can fire sends its shots (one,
+// or st.volley on a big sculpture, each at the cube the targeting rule picks after the one before),
+// pad by pad from the left. Returns what happened, for the screen.
 export function step(st) {
   st.tick++;
   if (st.hold > 0) st.hold--; // the view holds still while a shot the camera swung for flies (swing())
@@ -843,8 +964,11 @@ export function step(st) {
   for (const s of st.slots) if (s && s.land > 0) s.land--;
   const shots = [];
   for (let i = 0; i < st.slots.length; i++) {
-    const shot = launch(st, i);
-    if (shot) shots.push(shot);
+    for (let v = 0; v < st.volley; v++) {
+      const shot = launch(st, i);
+      if (!shot) break;
+      shots.push(shot);
+    }
   }
   // How long crew on the pads have waited with nothing of theirs in view (target()).
   if (shots.length || landed.length) st.quiet = 0;
@@ -988,8 +1112,8 @@ export function fates(st) {
 export const checkOf = b => [b.tick, b.cleared, b.h1, b.h2];
 const sameCheck = (a, b) => Array.isArray(b) && b.length === 4 && a.every((v, k) => v === b[k]);
 
-// A level being played: its board, the sends made so far (line and tick), a check of the board
-// just after each, and a copy of the board from just before each one, so the last send can be
+// A level being played: its board, the sends made so far (line and tick, or [-1, tick, arg] for the
+// power-up used, Attempt.power()), a check of the board just after each, and a copy of the board from just before each one, so the last send can be
 // taken back, again and again, to the start of the level. `undos` counts every send taken back in
 // this attempt; undoing never lowers it, and a win with none is a clean clear (js/main.js).
 // `views` holds every change the player made to the view, [tick, yaw, pitch, spin], with the aim
@@ -1021,6 +1145,19 @@ export class Attempt {
     this.checks.push(checkOf(this.board));
     this.marks.push(this.views.length);
     return d;
+  }
+
+  // Uses the board's power-up the way usePower() does, kept like a send ([-1, tick, arg]); null when
+  // it cannot be used.
+  power(arg = -1) {
+    if (!canPower(this.board, arg)) return null;
+    const copy = cloneBoard(this.board);
+    const r = usePower(this.board, arg);
+    this.before.push(copy);
+    this.sends.push([-1, copy.tick, arg]);
+    this.checks.push(checkOf(this.board));
+    this.marks.push(this.views.length);
+    return r;
   }
 
   // The player turns or tilts the sculpture, holds it or lets it go (spin), or aims with a finger
@@ -1074,13 +1211,15 @@ export class Attempt {
     let v = 0;
     for (let k = 0; k < sends.length; k++) {
       const s = sends[k];
-      if (!Array.isArray(s) || s.length !== 2 || !Number.isSafeInteger(s[0]) || !Number.isSafeInteger(s[1])) return null;
+      if (!Array.isArray(s) || !s.every(Number.isSafeInteger)) return null;
+      const use = s[0] === -1; // a power-up used: [-1, tick, arg]; a send: [line, tick]
+      if (s.length !== (use ? 3 : 2)) return null;
       if (s[1] < a.board.tick || s[1] > MAX_TICK) return null;
       const upTo = marks ? marks[k] : 0;
       if (!a.playViews(views, v, upTo, s[1])) return null;
       v = upTo;
       advance(a.board, s[1]);
-      if (!a.send(s[0], land)) return null; // a line that is not there or is empty, or no free pad
+      if (!(use ? a.power(s[2]) : a.send(s[0], land))) return null; // a line that is not there or is empty, no free pad, or no power-up to use
       if (checks && !sameCheck(a.checks[k], checks[k])) return null;
     }
     a.rest = v;
