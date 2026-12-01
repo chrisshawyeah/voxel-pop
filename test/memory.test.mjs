@@ -30,3 +30,24 @@ test('an undo keeps a lean copy of the board, and the board it gives back plays 
       [...R.checkOf(ref), ref.slots.map(s => s && `${s.id}:${s.count}`).join()], 'and it plays on as the whole copy does');
   }
 });
+
+test('a finished note lets go of the sound graph', async () => {
+  // Every sound is made on the spot (js/audio.js); a session makes thousands of notes. Each one's
+  // nodes are disconnected when it ends, so none stays tied to the master volume.
+  const live = new Set();
+  const node = () => {
+    const n = { connect(to) { live.add(n); return to; }, disconnect() { live.delete(n); }, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, value: 0 },
+      frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, start() {}, stop() { setTimeout(() => n.onended?.(), 0); } };
+    return n;
+  };
+  globalThis.window = { AudioContext: class { constructor() { this.currentTime = 0; this.state = 'running'; this.destination = {}; } createGain() { return node(); } createOscillator() { return node(); } resume() {} } };
+  const { Sound } = await import('../js/audio.js');
+  const s = new Sound();
+  s.unlock();
+  live.clear();
+  for (let k = 0; k < 50; k++) { s.send(); s.win(); }
+  assert.ok(live.size >= 300, `${live.size} nodes playing`);
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(live.size, 0, 'every note let go once it ended');
+  delete globalThis.window;
+});

@@ -53,6 +53,9 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g).connect(this.master);
+    // A finished note lets go of the master: Safari keeps nodes still connected, and a session makes
+    // thousands of notes (up to 9 pops a second).
+    o.onended = () => { o.disconnect(); g.disconnect(); };
     o.start(t);
     o.stop(t + dur + 0.02);
   }
