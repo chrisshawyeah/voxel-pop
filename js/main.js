@@ -388,7 +388,14 @@ function closePreview() {
   if (had) $('queues').children[ci]?.querySelector('.s2')?.focus({ preventScroll: true });
 }
 
+// Where each pad is on the page, read once a frame at most: a shot leaving read it after the counts and
+// recoils of the shots before it had changed the page, which made the browser lay the page out again
+// for every shot (up to five a tick).
+let padRects = null;
+const padRect = i => (padRects || (padRects = padEls.map(p => p.getBoundingClientRect())))[i];
+
 function renderPads() {
+  padRects = null;
   const box = $('pads');
   box.innerHTML = '';
   padEls = st.slots.map(() => {
@@ -796,7 +803,7 @@ function tick(dt) {
 // the rules' clock says, so the dot reaches the cube on the tick the rules land it. Its cube starts
 // to flash just before.
 function shotFor(f) {
-  const r = padEls[f.slot].getBoundingClientRect();
+  const r = padRect(f.slot);
   const b = st, g = gen;
   fx.shoot(r.left + r.width / 2, r.top + 6, st.palette[f.color], () => stage.screen(f.cell),
     () => (g !== gen ? 1 : (b.tick + clock / FIRE_GAP - f.from) / (f.at - f.from)),
@@ -983,6 +990,9 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); // the first frame's time can come before the script's
   last = now;
+  // Where things are on the page, read before this frame changes anything (one layout, not one a shot).
+  padRects = null;
+  stage.measure();
   const wall = Date.now();
   // The frames stopped that long: the page was away. A touch since the last frame came after it
   // (one handled before this frame, or after the page showed and said so first).

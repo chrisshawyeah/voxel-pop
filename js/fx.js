@@ -21,6 +21,7 @@ export class Fx {
     this.w = window.innerWidth; this.h = window.innerHeight;
     this.canvas.width = Math.round(this.w * dpr);
     this.canvas.height = Math.round(this.h * dpr);
+    this.drew = true;
   }
 
   // A shot from (x, y) to wherever target() says its cube is now. It keeps the rules' clock:
@@ -61,6 +62,11 @@ export class Fx {
 
   update(dt) {
     const g = this.g;
+    // Nothing drawn last frame and nothing to draw: the canvas is left alone, so the browser has no
+    // full-screen layer to clear and send to the screen again (most frames have no shot or confetti).
+    const any = this.rings.length || this.shots.length || this.confetti.length;
+    if (!any && !this.drew) return;
+    this.drew = any;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, this.w, this.h);
     g.lineCap = 'round'; g.lineJoin = 'round';

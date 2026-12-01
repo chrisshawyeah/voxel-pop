@@ -41,6 +41,12 @@ const white = new THREE.Color('#ffffff');
 const noTurn = new THREE.Quaternion();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const easeOutCubic = t => 1 - (1 - t) ** 3;
+// Instance n of an instanced attribute (a matrix: 16 numbers, a colour: 3) has changed: only the
+// instances that changed go to the graphics card this frame (three.js merges neighbouring ones).
+// Before, one cube glowing or popping sent every cube's matrix and colour again, and one chip flying
+// sent all 1,400 chips' matrices: the heaviest thing a frame did (7dec, a fifth of a long session's
+// time in bufferSubData).
+const changed = (attr, n, size) => { attr.addUpdateRange(n * size, size); attr.needsUpdate = true; };
 
 export class Stage {
   constructor(canvas) {
@@ -91,6 +97,9 @@ export class Stage {
     this.scene.add(this.chips);
     this.chipState = Array.from({ length: CHIP_POOL }, () => ({ life: 0, max: 1, size: 1, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3() }));
     this.chipNext = 0;
+    // The chips that may be alive: the chipSpan thrown last, ending just before chipNext (they are
+    // thrown in turn round the pool and fall away in about the same order).
+    this.chipSpan = 0;
 
     // A soft puff where a shot lands, and a ring out from under the sculpture when a colour is cleared.
     const puffTex = makePuffTexture();
@@ -144,7 +153,7 @@ export class Stage {
   }
 
   resize() {
-    const r = this.canvas.getBoundingClientRect();
+    const r = this.rect = this.canvas.getBoundingClientRect();
     const w = Math.max(1, r.width), h = Math.max(1, r.height);
     this.cssW = w; this.cssH = h;
     this.renderer.setSize(w, h, false);
@@ -220,7 +229,9 @@ export class Stage {
       this.chipState[k].life = 0;
       this.chips.setMatrixAt(k, ZERO);
     }
+    this.chips.instanceMatrix.clearUpdateRanges(); // all of them, once
     this.chips.instanceMatrix.needsUpdate = true;
+    this.chipSpan = 0;
     for (const p of this.puffs) { p.life = 0; p.visible = false; }
     for (const r of this.rings) { r.life = 0; r.visible = false; }
   }
@@ -254,10 +265,15 @@ export class Stage {
     return out.applyMatrix4(this.sculpt.matrixWorld);
   }
 
+  // Where the stage is on the page, read at the start of each frame (js/main.js), before the frame
+  // changes the page: every shot in the air asks screen() each frame, and reading it there, after
+  // the pads and lines had changed, made the browser lay the page out again in every frame.
+  measure() { this.rect = this.canvas.getBoundingClientRect(); }
+
   // Cell centre in page pixels.
   screen(i) {
     const v = this.world(i).project(this.camera);
-    const r = this.canvas.getBoundingClientRect();
+    const r = this.rect || this.canvas.getBoundingClientRect();
     return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height };
   }
 
@@ -269,6 +285,7 @@ export class Stage {
     tmpV.set(x + this.offset.x, y + this.offset.y + lift, z + this.offset.z);
     tmpM.compose(tmpV, noTurn, tmpS.set(scale, scale, scale));
     this.mesh.setMatrixAt(n, tmpM);
+    changed(this.mesh.instanceMatrix, n, 16);
   }
 
   // A shot is about to land on cube i: it glows white and swells a little (js/main.js starts this
@@ -304,7 +321,6 @@ export class Stage {
       if (n < 0 || !this.buried[n]) continue;
       this.buried[n] = 0;
       this.place(n, 1, 0);
-      this.mesh.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -330,8 +346,9 @@ export class Stage {
       c.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
       c.w.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18);
       this.chips.setColorAt(id, tmpC.copy(color).offsetHSL(0, 0, (Math.random() - 0.5) * 0.18));
+      changed(this.chips.instanceColor, id, 3);
+      this.chipSpan = Math.min(CHIP_POOL, this.chipSpan + 1);
     }
-    this.chips.instanceColor.needsUpdate = true;
   }
 
   puff(p, color) {
@@ -372,8 +389,9 @@ export class Stage {
       c.v.set((Math.random() - 0.5) * 12, 5 + Math.random() * 10, (Math.random() - 0.5) * 12);
       c.w.set((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16);
       this.chips.setColorAt(id, this.colors[k % this.colors.length]);
+      changed(this.chips.instanceColor, id, 3);
+      this.chipSpan = Math.min(CHIP_POOL, this.chipSpan + 1);
     }
-    this.chips.instanceColor.needsUpdate = true;
   }
 
   update(dt) {
@@ -387,7 +405,6 @@ export class Stage {
     }
     this.frame();
     this.spin.updateMatrixWorld(true);
-    let moved = false, recolour = false;
     if (this.drop !== null) {
       // Falling as things fall, then a squash and a puff of dust where it lands.
       this.drop += dt;
@@ -412,31 +429,28 @@ export class Stage {
         this.place(id, 1 + (t / GLOW) * 0.06, 0);
         tmpC.copy(this.colors[this.model.cells[this.cellOf[id]] - 1]).lerp(white, Math.min(1, (t / GLOW) * 0.85));
         this.mesh.setColorAt(id, tmpC);
+        changed(this.mesh.instanceColor, id, 3);
         this.flashes.set(id, t);
-        moved = recolour = true;
       }
     }
     if (this.mesh && this.pops.length) {
       for (let k = this.pops.length - 1; k >= 0; k--) {
         const p = this.pops[k];
         p.t += dt;
-        if (p.t >= POP) { this.mesh.setMatrixAt(p.id, ZERO); this.pops.splice(k, 1); continue; }
+        if (p.t >= POP) { this.mesh.setMatrixAt(p.id, ZERO); changed(this.mesh.instanceMatrix, p.id, 16); this.pops.splice(k, 1); continue; }
         const e = p.t / POP;
         this.place(p.id, 1.06 + 0.16 * e - 1.2 * e * e, 0);
         this.mesh.setColorAt(p.id, white);
-        recolour = true;
+        changed(this.mesh.instanceColor, p.id, 3);
       }
-      moved = true;
     }
-    if (moved) this.mesh.instanceMatrix.needsUpdate = true;
-    if (recolour) this.mesh.instanceColor.needsUpdate = true;
-    let live = false;
     const rad = this.size ? this.size.rad : 0;
-    // Chips fall away: nothing under the sculpture catches them.
-    for (let k = 0; k < CHIP_POOL; k++) {
+    // Chips fall away: nothing under the sculpture catches them. Only the chips that may be alive are
+    // walked and sent to the graphics card, and the oldest ones fallen away leave that window.
+    const span = this.chipSpan, from = (this.chipNext - span + CHIP_POOL) % CHIP_POOL;
+    for (let q = 0, k = from; q < span; q++, k = (k + 1) % CHIP_POOL) {
       const c = this.chipState[k];
       if (c.life <= 0) continue;
-      live = true;
       c.life -= dt;
       if (c.life <= 0) { this.chips.setMatrixAt(k, ZERO); continue; }
       c.v.y -= GRAVITY * dt;
@@ -447,8 +461,13 @@ export class Stage {
       tmpM.compose(c.p, tmpQ, tmpS.set(s, s, s));
       this.chips.setMatrixAt(k, tmpM);
     }
-    if (live || this.chipsWereLive) this.chips.instanceMatrix.needsUpdate = true;
-    this.chipsWereLive = live;
+    if (span) {
+      const im = this.chips.instanceMatrix, end = from + span;
+      im.addUpdateRange(from * 16, Math.min(end, CHIP_POOL) * 16 - from * 16);
+      if (end > CHIP_POOL) im.addUpdateRange(0, (end - CHIP_POOL) * 16);
+      im.needsUpdate = true;
+      while (this.chipSpan && this.chipState[(this.chipNext - this.chipSpan + CHIP_POOL) % CHIP_POOL].life <= 0) this.chipSpan--;
+    }
     for (const s of this.puffs) {
       if (!s.visible) continue;
       s.life -= dt;
