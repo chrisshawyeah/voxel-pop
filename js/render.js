@@ -229,7 +229,10 @@ export class Stage {
       this.chipState[k].life = 0;
       this.chips.setMatrixAt(k, ZERO);
     }
-    this.chips.instanceMatrix.clearUpdateRanges(); // all of them, once
+    // All of them, once, as one range: with no range at all three.js sends the whole buffer only if
+    // nothing adds one before the frame is drawn, and a shot landing in that frame's tick threw chips
+    // that added theirs, so the cleared chips were never sent and hung in the air.
+    this.chips.instanceMatrix.addUpdateRange(0, CHIP_POOL * 16);
     this.chips.instanceMatrix.needsUpdate = true;
     this.chipSpan = 0;
     for (const p of this.puffs) { p.life = 0; p.visible = false; }
@@ -266,8 +269,9 @@ export class Stage {
   }
 
   // Where the stage is on the page, read at the start of each frame (js/main.js), before the frame
-  // changes the page: every shot in the air asks screen() each frame, and reading it there, after
-  // the pads and lines had changed, made the browser lay the page out again in every frame.
+  // changes the page: every shot in the air asks screen() each frame, and a finger on the stage
+  // asks aimOf() and lensAt(); reading it in those, after the pads and lines had changed, made the
+  // browser lay the page out again in every frame.
   measure() { this.rect = this.canvas.getBoundingClientRect(); }
 
   // Cell centre in page pixels.
@@ -494,7 +498,7 @@ export class Stage {
   // under it on the plane through the middle of the sculpture square to the camera's line of sight,
   // in cells to the right of and above that middle. null when the point is not on the stage.
   aimOf(px, py) {
-    const r = this.canvas.getBoundingClientRect();
+    const r = this.rect || this.canvas.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0) || !this.size) return null;
     const nx = ((px - r.left) / r.width) * 2 - 1, ny = -(((py - r.top) / r.height) * 2 - 1);
     const cam = this.camera;
@@ -514,7 +518,7 @@ export class Stage {
   // Shows the lens for a finger at page point (px, py): above the thumb, or beside it near the top
   // of the stage, never past the stage's edges.
   lensAt(px, py) {
-    const r = this.canvas.getBoundingClientRect();
+    const r = this.rect || this.canvas.getBoundingClientRect();
     const W = r.width, H = r.height;
     const x = px - r.left, y = py - r.top;
     const rad = Math.min(Math.max(LENS_SIZE * W, LENS_MIN), LENS_MAX, W - 2 * LENS_EDGE, H - 2 * LENS_EDGE) / 2;

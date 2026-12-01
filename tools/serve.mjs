@@ -15,7 +15,10 @@ const TYPES = {
 
 export function serve(port = 0) {
   const server = createServer(async (req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    // A path that is not good percent-encoding (/voxel-pop/%) throws here, and a throw in this handler
+    // would stop the whole server, so it gets a 400 instead.
+    let path;
+    try { path = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); res.end(); return; }
     if (!path.startsWith('/voxel-pop/')) { res.writeHead(404); res.end(); return; }
     let file = normalize(join(ROOT, path.slice('/voxel-pop/'.length)));
     if (!file.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }

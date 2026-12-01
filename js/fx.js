@@ -92,8 +92,12 @@ export class Fx {
       const s = this.shots[k];
       const p = s.progress();
       if (p >= 1) { this.shots.splice(k, 1); continue; }
-      if (p >= NEAR && s.near) { s.near(); s.near = null; }
+      // No cube on the screen yet: a game kept with shots in the air comes back before the 3D stage
+      // has arrived (js/main.js). The shot waits for it, and so does its cube's glow; reading the
+      // missing point threw before the next frame was asked for, and the game stopped for good.
       const end = s.target();
+      if (!end) continue;
+      if (p >= NEAR && s.near) { s.near(); s.near = null; }
       const t = Math.max(0, p);
       const mx = (s.x0 + end.x) / 2 + s.bend, my = Math.min(s.y0, end.y) - 40;
       const x = (1 - t) * (1 - t) * s.x0 + 2 * (1 - t) * t * mx + t * t * end.x;

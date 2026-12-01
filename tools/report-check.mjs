@@ -4,11 +4,9 @@
 // player, never more than its limit, and nothing it does throws into the game, not even with
 // GlitchTip unreachable. GlitchTip's address is caught here: nothing leaves this computer.
 // Run: node tools/report-check.mjs
-import { createRequire } from 'node:module';
+import { chromium } from './playwright.mjs';
 import { serve } from './serve.mjs';
 
-const req = from => { try { return createRequire(from)('playwright'); } catch { return null; } };
-const { chromium } = req(new URL('../package.json', import.meta.url)) || req(process.env.HOME + '/code/package.json') || req(process.env.HOME + '/code/designjourneys/package.json');
 const { url, close } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 let bad = 0;
@@ -45,7 +43,9 @@ try {
   {
     const { page, s } = await open({ early: true });
     const iReport = s.order.indexOf('/voxel-pop/js/report.js'), iMain = s.order.indexOf('/voxel-pop/js/main.js'), iThree = s.order.indexOf('/voxel-pop/vendor/three.module.js');
-    ok(iReport > iMain && iMain >= 0, `the reporter is fetched after the game's own scripts (main ${iMain}, reporter ${iReport}, 3D ${iThree})`);
+    // js/main.js asks for the 3D library as it runs, before the page's load, and the reporter comes
+    // only after the load: fetched before the 3D library, it would hold up the first screen.
+    ok(iMain >= 0 && iThree > iMain && iReport > iThree, `the reporter is fetched after the game's own scripts and the 3D library (main ${iMain}, reporter ${iReport}, 3D ${iThree})`);
     await page.evaluate(async () => { (await import('/voxel-pop/js/boom.js')).boom('a thrown error after'); Promise.reject(new Error('a promise nobody caught')); });
     await page.waitForTimeout(400);
     await page.evaluate(async () => { const { boom } = await import('/voxel-pop/js/boom.js'); for (let k = 0; k < 3; k++) boom('a thrown error after'); }); // the same again: sent once
@@ -83,8 +83,12 @@ try {
     const { page, s } = await open({ unreachable: true });
     await page.evaluate(() => { setTimeout(() => { throw new Error('with GlitchTip unreachable'); }, 0); });
     await page.waitForTimeout(600);
-    const moved = await page.evaluate(() => window.crumble.state === 'play' && window.crumble.board.tick);
-    ok(s.sent.length === 1 && s.errors.length === 1 && moved !== false, 'with GlitchTip unreachable it tries once and the game plays on');
+    // The game has run since open(), so only ticks after the error and the send that failed show it
+    // plays on.
+    const tick = await page.evaluate(() => window.crumble.board.tick);
+    await page.waitForTimeout(400);
+    const moved = await page.evaluate(t => window.crumble.state === 'play' && window.crumble.board.tick > t, tick);
+    ok(s.sent.length === 1 && s.errors.length === 1 && moved, 'with GlitchTip unreachable it tries once and the game plays on');
     await page.close();
   }
 } finally {

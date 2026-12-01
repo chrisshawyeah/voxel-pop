@@ -54,7 +54,11 @@ export function handFrame(look, dt, att, playing) {
   } else if (look.hand === 'rest') {
     look.rest -= dt;
     if (look.rest <= 0) {
-      if (playing) { att.view(R.yawUnits(look.yaw), R.pitchUnits(look.pitch), 0); look.hand = 'ramp'; }
+      if (playing) { // the board takes the view to its nearest step, and the screen glides the rest of the way: the gap is taken here, as a tick in this frame (afterTick) comes before boardFrame
+        att.view(R.yawUnits(look.yaw), R.pitchUnits(look.pitch), 0); look.hand = 'ramp';
+        const st = att.board;
+        look.gy = wrapPi(look.yaw - R.yawRad(st.yaw)); look.gp = look.pitch - R.pitchRad(st.pitch);
+      }
       else look.hand = 'auto';
     }
   }
@@ -63,13 +67,15 @@ export function handFrame(look, dt, att, playing) {
 // Before each tick: while the player has the sculpture (dragging, a flick, the rest after it), the
 // board takes their view, as far as the rules can tell (the sculpture's turning step, the camera's
 // height, standing still), and `at`, where a finger aims (null with none); after the rest the
-// sculpture's own turn comes back one step every other tick.
+// sculpture's own turn comes back one step every other tick. A view set is also the height the
+// camera comes back to (R.setView), so while the camera has swung away for crew who wait the turn
+// waits too, and the camera still comes back to the height the player left it at.
 export function beforeTick(look, att, at = null) {
   const st = att.board;
   if (look.hand === 'auto') return;
   if (look.hand === 'ramp') {
     if (st.spin >= R.TURN) { look.hand = 'auto'; return; }
-    if (st.tick % 2 === 0 && look.rampAt !== st.tick) { look.rampAt = st.tick; att.view(st.yaw, st.pitch, st.spin + 1); } // once a tick, however often it is asked (swingFirst)
+    if (st.tick % 2 === 0 && look.rampAt !== st.tick && st.pitch === st.home) { look.rampAt = st.tick; att.view(st.yaw, st.pitch, st.spin + 1); } // once a tick, however often it is asked (swingFirst)
     return;
   }
   // Held, the rules look from exactly where the sculpture stands, so the board follows the hand to
@@ -153,8 +159,11 @@ export function boardFrame(look, dt, st, playing, phase, tickSeconds) {
   }
 }
 
-// The screen shows the board's view exactly, as it is now (a level's start, an undo).
+// The screen shows the board's view exactly, as it is now (a level's start, an undo). What
+// swingFirst and the ramp kept was for the board before: another level can start the same, to the
+// tick (5 and 10, 8 and 14).
 export function settleOn(look, st) {
   look.yaw = R.yawRad(st.yaw); look.pitch = R.pitchRad(st.pitch);
   look.gy = look.gp = 0; look.to = null;
+  look.aheadKey = look.rampAt = undefined;
 }

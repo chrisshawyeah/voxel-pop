@@ -852,14 +852,17 @@ function swingView(st) {
   return MISS;
 }
 // The view the camera swings to in the next tick (step()), [turn, height], or null when it does not
-// swing then. It changes nothing on the board, so the screen can glide there first and the tick
-// runs once the cube the crew will shoot at shows (js/view.js, js/main.js; 8nov).
+// swing then. It changes nothing on the board but a search that found nothing, kept as swing()
+// keeps it (the next tick's swing() would search the same views and keep the same), so the screen
+// can glide there first and the tick runs once the cube the crew will shoot at shows (js/view.js,
+// js/main.js; 8nov).
 export function swingNext(st) {
   if (st.hold > 0 || !st.spin || st.quiet < SEEK) return null;
   const yaw = st.yaw;
   st.yaw = turned(yaw, st.spin); // step() turns the sculpture before it looks
   try {
     const v = swingView(st);
+    if (v === MISS) st.swingMiss = swingKey(st); // so the tick that follows does not search again
     return v && v !== MISS ? [v[0], v[1]] : null;
   } finally { st.yaw = yaw; }
 }

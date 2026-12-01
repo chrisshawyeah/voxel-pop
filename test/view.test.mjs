@@ -61,7 +61,7 @@ function play(n, seed, seconds, every) {
       const was = V.viewOf(st);
       const r = R.tickGame(st);
       V.afterTick(look, was, st);
-      for (const s of r.shots) fresh.push({ cell: s.cell, hand: look.hand, speed });
+      for (const s of r.shots) fresh.push({ cell: s.cell, hand: look.hand, speed, swung: st.hold === R.FLIGHT }); // swung: the camera swung round in this tick
     }
     V.boardFrame(look, FRAME, st, true, clock / GAP, GAP);
     if (!fresh.length) continue;
@@ -84,6 +84,7 @@ test('every shot takes a cube that shows on the screen as drawn the moment it le
   const kinds = new Set(shots.map(s => `${s.hand}${s.speed > 1 ? ' 3x' : ''}`));
   for (const k of ['auto', 'auto 3x', 'fling', 'fling 3x']) assert.ok(kinds.has(k), `no shot was checked while ${k} (${[...kinds].join(', ')})`);
   assert.ok(shots.length >= 600, `only ${shots.length} shots were checked`);
+  assert.ok(shots.some(s => s.swung), 'no shot was checked as the camera swung round for crew who wait');
   // The rules look from the middle of each VIEW_STEP of the turn while it turns (js/logic.js), so a
   // turning screen is up to half a step (2.8 degrees) and one tick's turn from where they looked, and
   // a cube they saw only as a sliver through a gap may not show from there. Nothing else may part
@@ -93,4 +94,24 @@ test('every shot takes a cube that shows on the screen as drawn the moment it le
   const hidden = shots.filter(s => !(s.share > 0));
   assert.deepEqual(hidden.filter(s => s.off > STEP).map(name), [], `shots on a cube the screen did not show, the screen apart from the rules' view`);
   assert.ok(hidden.length <= shots.length / 100, `${hidden.length} of ${shots.length} shots took a cube the screen did not show: ${hidden.slice(0, 5).map(name).join('; ')}`);
+});
+
+test('when the board takes the view after a flick, the screen glides from where the player left it, even with a tick in that frame', () => {
+  const att = new R.Attempt(R.cloneBoard(buildLevel(0).board)), look = V.newLook(), st = att.board;
+  V.settleOn(look, st);
+  V.grab(look);
+  V.drag(look, 0, 1.5); // a third of a step of the camera's height
+  V.letGo(look, 0, 0);
+  while (look.hand === 'rest') V.handFrame(look, FRAME, att, true);
+  assert.equal(look.hand, 'ramp');
+  const p0 = look.pitch, gap = p0 - R.pitchRad(st.pitch);
+  assert.ok(Math.abs(gap) > 0.005, `the board took the nearest step of the height, ${gap} radians from the screen`);
+  // The frame's tick, as js/main.js runs it, then the screen.
+  V.beforeTick(look, att, null);
+  assert.equal(V.swingFirst(look, st), false);
+  const was = V.viewOf(st);
+  R.tickGame(st);
+  V.afterTick(look, was, st);
+  V.boardFrame(look, FRAME, st, true, 0, GAP);
+  assert.ok(Math.abs(look.pitch - p0) < Math.abs(gap) / 2, `the screen jumped ${look.pitch - p0} radians of the ${gap} to the board's height in one frame`);
 });

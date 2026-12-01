@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeBoard, step, settle, setView, isExposed, SEEK, START_PITCH, TURN } from '../js/logic.js';
+import { makeBoard, step, settle, setView, isExposed, swingNext, yawRad, pitchRad, Attempt, SEEK, START_PITCH, TURN } from '../js/logic.js';
+import * as V from '../js/view.js';
 
 // The few helpers these tests need, as test/logic.test.mjs has them.
 const at = (m, x, y, z) => x + m.sx * (y + m.sy * z);
@@ -79,6 +80,17 @@ test('a swing that finds nothing is not searched for again while the board and t
   while (st.tick < SEEK + 200) shots += step(st).shots.length;
   assert.equal(shots, 0, 'green never fires at a cube no view shows');
   assert.ok(looks - searched < 100, `nothing changed, yet the camera looked from ${looks - searched} more views over the next 199 ticks`);
+  // The screen asks first where the next tick's swing goes (swingNext, js/view.js): that tick
+  // does not search again.
+  const b = makeBoard(m);
+  b.slots = [crew(0, 1, 1)];
+  while (b.tick < SEEK) step(b);
+  let asked = 0;
+  b.camD = new Proxy(b.camD, { get: (t, k) => { if (typeof k === 'string' && /^\d+$/.test(k)) asked++; return t[k]; }, set: (t, k, v) => { t[k] = v; return true; } });
+  assert.equal(swingNext(b), null, 'no view shows the green cube');
+  const ahead = asked;
+  step(b);
+  assert.ok(ahead > 1000 && asked - ahead < 100, `asked ahead, the camera looked from ${ahead} views; the tick after it looked from ${asked - ahead} more`);
 });
 
 test('a view the player sets keeps its height: the height an earlier swing went to does not pull the camera back', () => {
@@ -97,4 +109,43 @@ test('a view the player sets keeps its height: the height an earlier swing went 
   for (let k = 0; k < 60; k++) step(st);
   assert.ok(st.slots[1] && st.slots[1].count < 200, 'red kept firing');
   assert.equal(st.pitch, low, 'the camera stays at the height the player left it at');
+});
+
+test('the turn coming back after the player lets go keeps the height the player left the camera at, through a swing', () => {
+  // Held from before SEEK ticks of waiting to after them, then let go: the screen brings the turn
+  // back a step at a time (js/view.js beforeTick), and green's swing comes as it does.
+  const att = new Attempt(makeBoard(pit())), st = att.board, look = V.newLook();
+  st.slots = [crew(0, 1, 1)];
+  while (st.tick < SEEK + 10) {
+    if (st.tick === SEEK - 20) att.view(st.yaw, st.pitch, 0);
+    step(st);
+  }
+  look.hand = 'ramp';
+  let high = 0, shots = 0;
+  while (st.tick < SEEK + 400) {
+    V.beforeTick(look, att);
+    shots += step(st).shots.length;
+    high = Math.max(high, st.pitch);
+  }
+  assert.ok(shots === 1 && high > START_PITCH + 10, `green fired once the camera swung up over the pit (${shots} shots, up to pitch ${high})`);
+  assert.equal(st.spin, TURN, 'the turn came back');
+  assert.equal(st.pitch, START_PITCH, 'the camera came back to the height the player left it at');
+});
+
+test('the screen glides to the swing of the board it shows, not to one kept from another level that looked the same', () => {
+  // The pit at two corners: the same crew, the same view, the same clock, but a different swing.
+  const [a, b] = [pit(1, 1), pit(3, 3)].map(m => {
+    const st = makeBoard(m);
+    st.slots = [crew(0, 1, 1)];
+    while (st.tick < SEEK) step(st);
+    return st;
+  });
+  const va = swingNext(a), vb = swingNext(b);
+  assert.ok(va && vb && (va[0] !== vb[0] || va[1] !== vb[1]), `the two boards swing to different views (${va}; ${vb})`);
+  const look = V.newLook();
+  V.settleOn(look, a);
+  V.swingFirst(look, a);
+  V.settleOn(look, b); // the next level starts
+  assert.equal(V.swingFirst(look, b), true, 'the tick waits for the screen');
+  assert.deepEqual([look.to.yaw, look.to.pitch], [yawRad(vb[0]), pitchRad(vb[1])], `the screen glides to this board's swing (${vb}), not the other's (${va})`);
 });

@@ -9,12 +9,11 @@
 // shows in it, as a share of one face seen square on.
 // Run: node tools/screen-check.mjs [level ...]   (default 10 11 20: the teapot, the birdcage, the atom)
 // Playwright comes from the repo's own node_modules (npm i --no-save playwright), else from ~/code
-// (designjourneys has one). Exits 1 when a cube shot at did not show.
-import { createRequire } from 'node:module';
+// (designjourneys has one). Exits 1 when a cube shot at did not show, or no shot was checked flung
+// or at 3x.
+import { chromium } from './playwright.mjs';
 import { serve } from './serve.mjs';
 
-const req = from => { try { return createRequire(from)('playwright'); } catch { return null; } };
-const { chromium } = req(new URL('../package.json', import.meta.url)) || req(process.env.HOME + '/code/package.json') || req(process.env.HOME + '/code/designjourneys/package.json');
 const args = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const levels = args.length ? args.map(Number) : [10, 11, 20];
 const FLICKS = Number(process.env.FLICKS || 8);
@@ -141,5 +140,8 @@ for (const [lo, hi] of [[0, 5], [5, 15], [15, 30], [30, 360]]) {
   const b = lands.filter(r => r.turned >= lo && r.turned < hi);
   if (b.length) console.log(`landings turned ${lo}-${hi} deg in flight: ${b.length}, ${b.filter(r => !(r.share > 0)).length} not on screen`);
 }
-console.log(`${all.length} shots checked; ${misses.length} on a cube the screen did not show`);
-if (misses.length || bad || all.length < 100) process.exitCode = 1;
+// A flick is a fling only when it is let go within 90 ms of wall time of its last move (js/main.js
+// pointerup), so a slow machine can check no flung shot at all; nor any at 3x if the pads never fill.
+const flung = all.filter(r => r.hand === 'fling').length, fast = all.filter(r => r.speed > 1).length;
+console.log(`${all.length} shots checked (${flung} flung, ${fast} at 3x); ${misses.length} on a cube the screen did not show`);
+if (misses.length || bad || all.length < 100 || !flung || !fast) process.exitCode = 1;

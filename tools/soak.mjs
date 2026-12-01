@@ -6,36 +6,39 @@
 // memory and their undo copies, the effects alive; and the JS time of a frame.
 // Frames are driven one by one (60 a second of game time), so a slow machine plays the same game.
 // Run: node tools/soak.mjs [rounds=8] [first level=4]   (PROFILE=1 also prints the heaviest functions;
-// TAUGHT=1 plays as someone who has held a front, so the marks under the fronts are off)
-import { createRequire } from 'node:module';
+// TAUGHT=1 plays as someone who has held a front, so the marks under the fronts are off). Exits 1
+// when the page threw.
+import { chromium } from './playwright.mjs';
 import { serve } from './serve.mjs';
 
-const req = from => { try { return createRequire(from)('playwright'); } catch { return null; } };
-const { chromium } = req(new URL('../package.json', import.meta.url)) || req(process.env.HOME + '/code/package.json') || req(process.env.HOME + '/code/designjourneys/package.json');
 const ROUNDS = Number(process.argv[2] || 8), FIRST = Number(process.argv[3] || 4);
 
 const { url, close } = await serve();
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-precise-memory-info'] });
 const rows = [];
+let bad = 0;
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  page.on('pageerror', e => console.log('page error:', e.message));
+  page.on('pageerror', e => { console.log('page error:', e.message); bad++; });
   // TAUGHT=1: a player who has held a front once, so from level 4 the marks are off and the fronts'
   // spoken names are worked out twice a second instead of every tick (js/main.js labelFronts).
   if (process.env.TAUGHT) await page.addInitScript(() => { try { localStorage.setItem('crumble-crew.taught', '15'); } catch { /* none */ } });
   await page.addInitScript(() => {
-    // Frames on demand, each timed (the JS of one frame: rules, page, 3D, effects).
-    const queue = [];
+    // Frames on demand, each timed (the JS of one frame: rules, page, 3D, effects). The page's
+    // performance.now() keeps the frames' time too, so what the game does at most twice a second
+    // (js/main.js labelFronts) runs twice a second of game time on any machine; the timing is wall time.
+    const queue = [], wall = performance.now.bind(performance);
     let t = 0, base = 0;
     window.requestAnimationFrame = cb => { queue.push(cb); return queue.length; };
     window.cancelAnimationFrame = () => {};
+    performance.now = () => (base || (base = wall())) + t;
     window.__ms = [];
     window.__frame = ms => {
-      if (!base) base = performance.now();
+      if (!base) base = wall();
       t += ms;
-      const t0 = performance.now();
+      const t0 = wall();
       for (const cb of queue.splice(0)) cb(base + t);
-      window.__ms.push(performance.now() - t0);
+      window.__ms.push(wall() - t0);
     };
     // Timers still set.
     const live = new Set(), st = window.setTimeout.bind(window), ct = window.clearTimeout.bind(window);
@@ -50,10 +53,11 @@ try {
   await page.goto(`${url}?level=${FIRST}`);
   await page.waitForFunction(() => window.crumble && document.getElementById('loading').hidden, null, { timeout: 60000, polling: 250 });
   const run = frames => page.evaluate(f => { for (let k = 0; k < f; k++) window.__frame(1000 / 60); }, frames);
-  // One send: a front that can shoot now, else any.
+  // One send: a front that can shoot now, else any. Never the last crew member: a won level moves on
+  // by itself after 2.4 s of wall time (js/main.js win()), and the rounds must stay on their two levels.
   const send = () => page.evaluate(() => {
     const g = window.crumble, st = g.board;
-    if (g.state !== 'play' || !st.slots.includes(null)) return false;
+    if (g.state !== 'play' || !st.slots.includes(null) || st.columns.reduce((n, c) => n + c.length, 0) < 2) return false;
     const lines = st.columns.map((c, i) => (c.length ? i : -1)).filter(i => i >= 0);
     const pick = lines.find(i => st.exposed[st.columns[i][0].color].size > 0) ?? lines[0];
     if (pick === undefined) return false;
@@ -120,3 +124,4 @@ try {
 }
 const first = rows.find(r => r.round === 1), last = rows[rows.length - 1];
 if (first && last) console.log(`heap ${(first.heap / 1e6).toFixed(1)} -> ${(last.heap / 1e6).toFixed(1)} MB, nodes ${first.nodes} -> ${last.nodes}, listeners ${first.listeners} -> ${last.listeners}, timers ${first.timers} -> ${last.timers}, frame JS mean ${first.mean.toFixed(2)} -> ${last.mean.toFixed(2)} ms`);
+if (bad) process.exitCode = 1;

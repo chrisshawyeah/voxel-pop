@@ -635,7 +635,9 @@ function inspect(ci, hold = false) {
 function learnHold() {
   if (taught & HOLD) return;
   learn(HOLD);
-  if (st) { showReach(); teach(); }
+  // The marks go, and their words with them from the fronts' spoken names: the board is the same,
+  // so labelFronts() on its own would take the names for up to date and keep the words.
+  if (st) { showReach(); labelFronts(true); teach(); }
 }
 
 // A front: a tap, a click, Enter or Space sends it at once. A touch held HOLD_MS shows its
