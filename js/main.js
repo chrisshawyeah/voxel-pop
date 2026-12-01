@@ -1044,7 +1044,7 @@ function say(text, ms) {
 // for a level boundary as before.
 // (vendor/RoundedBoxGeometry.js is no longer used but stays in place: older versions still fetch it
 // here before they load a new one.)
-const FRESH = ['css/game.css', 'js/main.js', 'js/view.js', 'js/render.js', 'js/fx.js', 'js/audio.js', 'js/levels.js', 'js/logic.js', 'js/models.js',
+const FRESH = ['css/game.css', 'js/main.js', 'js/view.js', 'js/report.js', 'js/render.js', 'js/fx.js', 'js/audio.js', 'js/levels.js', 'js/logic.js', 'js/models.js',
   'vendor/three.module.js', 'vendor/three.core.js'];
 let checking = 0; // when the check out now started (Date.now), 0 when none is
 // The version the page last reloaded to load, and when: "abc1234@1762850000000".

@@ -3,6 +3,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+  // Errors from the very first moment are kept for js/report.js, which tells GlitchTip about them; it
+  // loads only once the page has, so it never holds up the first screen (5dec).
+  window.__errs = [];
+  addEventListener('error', function (e) { if (__errs.length < 8) __errs.push([e.error || { message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno }, 'onerror']); });
+  addEventListener('unhandledrejection', function (e) { if (__errs.length < 8) __errs.push([e.reason, 'onunhandledrejection']); });
+  addEventListener('load', function () { setTimeout(function () { import('./js/report.js').catch(function () {}); }, 0); });
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="build" content="dev">
 <meta name="theme-color" content="#a9d6ff">
@@ -25,6 +33,7 @@
 <link rel="modulepreload" href="js/levels.js">
 <link rel="modulepreload" href="js/logic.js">
 <link rel="modulepreload" href="js/models.js">
+<link rel="modulepreload" href="js/view.js">
 </head>
 <body>
 <div id="app">
@@ -33,7 +42,6 @@
     <button class="nav" id="prev" aria-label="Previous level"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button>
     <button class="title" id="again" aria-label="Restart this level">
       <h1 id="level-name">&nbsp;</h1>
-<link rel="modulepreload" href="js/view.js">
       <span class="sub"><span id="level-sub">&nbsp;</span><span class="star" id="star" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="m12 2.8 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.6l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></svg></span><svg class="redo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></span>
       <span class="progress" id="progress" aria-hidden="true"><i></i></span>
     </button>
