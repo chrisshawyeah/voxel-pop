@@ -524,22 +524,34 @@ const fcWords = f => (!f ? 'no free pad' : `${fcHead(f)}, ${IF_NONE}`);
 
 // The fronts' names for a screen reader, with what sending each would do. Once the marks are off
 // they are brought up to date at most twice a second (and at once after a send or undo or on
-// focus), so the forecasts run on demand, not on every tick.
-let labelAt = '', labelMs = 0;
+// focus), so the forecasts run on demand, not on every tick; and then one front a frame, so the
+// forecasts behind them never pile into one frame (7dec: every half second a frame worked out a
+// forecast for every line at once, a stutter on a big sculpture while shots flew).
+let labelAt = '', labelMs = 0, labelNext = -1; // labelNext: the front to bring up to date next, -1 when none waits
 function labelFronts(now = false) {
   const t = performance.now();
-  if (!now && (labelAt === fcStamp() || (!marksShown() && t - labelMs < 500))) return;
-  labelAt = fcStamp(); labelMs = t;
-  fronts.forEach((el, ci) => {
-    const s = st.columns[ci]?.[0];
-    if (!el || !s) return;
-    const ready = st.exposed[s.color].size > 0;
-    const f = forecastFor(ci);
-    // The name starts with what the front shows, its number and the mark's words while the marks show,
-    // so a player who speaks to the screen can say it (18nov).
-    const shown = [s.hidden ? '?' : s.count, marksShown() && f ? markText(f) : ''].filter(Boolean).join(' ');
-    el.parentNode.setAttribute('aria-label', `${shown}: send ${crewName(s)}, ${ready ? 'ready' : 'covered, other cubes hide its colour'}, ${fcWords(f)}`);
-  });
+  if (now || marksShown()) {
+    if (!now && labelAt === fcStamp()) return;
+    labelAt = fcStamp(); labelMs = t; labelNext = -1;
+    fronts.forEach((el, ci) => labelFront(el, ci));
+    return;
+  }
+  if (labelNext < 0) {
+    if (labelAt === fcStamp() || t - labelMs < 500) return;
+    labelAt = fcStamp(); labelMs = t; labelNext = 0;
+  }
+  labelFront(fronts[labelNext], labelNext);
+  if (++labelNext >= fronts.length) labelNext = -1;
+}
+function labelFront(el, ci) {
+  const s = st.columns[ci]?.[0];
+  if (!el || !s) return;
+  const ready = st.exposed[s.color].size > 0;
+  const f = forecastFor(ci);
+  // The name starts with what the front shows, its number and the mark's words while the marks show,
+  // so a player who speaks to the screen can say it (18nov).
+  const shown = [s.hidden ? '?' : s.count, marksShown() && f ? markText(f) : ''].filter(Boolean).join(' ');
+  el.parentNode.setAttribute('aria-label', `${shown}: send ${crewName(s)}, ${ready ? 'ready' : 'covered, other cubes hide its colour'}, ${fcWords(f)}`);
 }
 
 // The words of the mark under a front: none for the tick, else "strands" or "parks 12".

@@ -5,7 +5,8 @@
 // own counters), timers still set, three.js's geometries, textures and programs, the levels kept in
 // memory and their undo copies, the effects alive; and the JS time of a frame.
 // Frames are driven one by one (60 a second of game time), so a slow machine plays the same game.
-// Run: node tools/soak.mjs [rounds=8] [first level=4]   (PROFILE=1 also prints the heaviest functions)
+// Run: node tools/soak.mjs [rounds=8] [first level=4]   (PROFILE=1 also prints the heaviest functions;
+// TAUGHT=1 plays as someone who has held a front, so the marks under the fronts are off)
 import { createRequire } from 'node:module';
 import { serve } from './serve.mjs';
 
@@ -19,6 +20,9 @@ const rows = [];
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.on('pageerror', e => console.log('page error:', e.message));
+  // TAUGHT=1: a player who has held a front once, so from level 4 the marks are off and the fronts'
+  // spoken names are worked out twice a second instead of every tick (js/main.js labelFronts).
+  if (process.env.TAUGHT) await page.addInitScript(() => { try { localStorage.setItem('crumble-crew.taught', '15'); } catch { /* none */ } });
   await page.addInitScript(() => {
     // Frames on demand, each timed (the JS of one frame: rules, page, 3D, effects).
     const queue = [];
