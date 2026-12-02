@@ -31,7 +31,7 @@ export const FAST = 4;        // how much faster the ticks run while there is no
 // Which version of these rules a saved attempt was played under (js/main.js keeps it with the
 // save). Add one whenever a change here makes the same sends end on a different board, so a level
 // left half-played under the old rules starts again instead of coming back wrong.
-export const RULES = 11;
+export const RULES = 12;
 // The view (see the top of this file). A turn of the sculpture is YAW_STEPS steps; on its own it
 // turns TURN steps a tick (about 0.41 radians a second, a turn in 15 seconds at normal speed). The
 // camera looks from PITCH_MIN to PITCH_MAX radians above level in PITCH_STEPS steps: from well
@@ -44,15 +44,24 @@ export const PITCH_MIN = -1.35;
 export const PITCH_MAX = 1.5;
 export const START_YAW = 391;   // about 0.6 radians: a level starts turned a little, so it reads as 3D
 export const MAX_SPIN = 64;     // the most a saved view may turn a tick
-// While the player turns the sculpture faster than WHIRL steps a tick, twice its own turn, the crew
-// hold their shots, and they fire again once it slows (step()). A shot flies FLIGHT ticks, and a cube
-// that showed as it left could be turned out of sight by the time it lands (8nov: shots that left
-// during a swipe landed with the screen turned more than 100 degrees). A flick lets go at up to FLING
-// in js/view.js, 2.4 radians a second, which at 30 ticks a second is 52 steps a tick, nearly six
-// times TURN; it slows to under WHIRL in 0.3 s, and a shot that leaves after that lands with the
-// screen turned at most about 8 degrees, near the 7 of the sculpture's own turn in a flight. Its own
-// turn, a swing for crew who wait, a still sculpture and a drag slower than about 75 pixels a second
-// fire as before. A shot already in the air when the fast turn starts still lands.
+// While the player turns the sculpture faster than WHIRL steps a tick, twice its own turn, or tilts it
+// more than a step of height a tick (1.7 degrees, about as fast), the crew hold their shots, and they
+// fire again once it slows (step()). A shot flies FLIGHT ticks, and a cube that showed as it left
+// could be turned out of sight by the time it lands (8nov: shots that left during a swipe landed with
+// the screen turned more than 100 degrees). A flick lets go at up to FLING in js/view.js, 2.4 radians
+// a second, which at 30 ticks a second is 52 steps a tick, nearly six times TURN; it slows to under
+// WHIRL in 0.3 s, and a shot that leaves after that lands with the screen turned at most about 8
+// degrees, near the 7 of the sculpture's own turn in a flight. At 4x (pace()) the ticks come four
+// times as often, so a flick turns it at most 13 steps a tick and the crew fire, each shot landing
+// with the screen turned at most about 10 degrees. The board sees the hand once a frame, however many
+// ticks the frame runs (two at 4x, at times two at 1x when frames are slow), and takes a turn only
+// once it is YAW_FOLLOW steps on (js/view.js), so a turn counts over the ticks since the view last
+// moved, at most two (a swipe that starts after the player held it still holds from its first tick),
+// a tilt over all of them (the height moves in whole steps), and a turn still fast over one more tick
+// holds that tick too. So the tick right after a fast turn stops holds, and the first tick of a tilt
+// that starts after the player held it still can fire. Its own turn, a swing for crew who wait, a
+// still sculpture and a drag slower than about 75 pixels a second sideways or 130 up or down fire as
+// before. A shot already in the air when the fast turn starts still lands.
 export const WHIRL = 2 * TURN;
 export const yawRad = u => (u * 2 * Math.PI) / YAW_STEPS;
 export const pitchRad = u => PITCH_MIN + (u * (PITCH_MAX - PITCH_MIN)) / (PITCH_STEPS - 1);
@@ -160,8 +169,10 @@ export function makeBoard(model) {
     total: 0, cleared: 0,
     tick: 0, flying: [],
     yaw: START_YAW, pitch: START_PITCH, spin: TURN, home: START_PITCH,
-    // The turn the last tick looked from, so the next can tell how far the player turned it since (WHIRL).
-    looked: START_YAW,
+    // The turn and height the last tick looked from, so the next can tell how far the player turned
+    // and tilted it since, the last tick the view moved (by hand or on its own), and the last tick on
+    // which the crew hold their shots for a fast turn or tilt by hand (WHIRL).
+    looked: START_YAW, tilted: START_PITCH, turnedAt: 0, calm: -1,
     rev: 0, quiet: 0,
     // Where a finger aims the crew ([u, v] in aim points, setAim()), null with no finger down; aimGen
     // counts its changes, so what target() kept for the last aim is not used for the next.
@@ -882,11 +893,17 @@ export function swingNext(st) {
 
 // One tick: the sculpture turns by st.spin, the shots due now land (in the order they left), crew
 // still landing on a pad come one tick closer, then every pad that can fire sends one shot, pad by
-// pad from the left, unless the player turned the sculpture more than WHIRL steps since the last
-// tick. Returns what happened, for the screen.
+// pad from the left, unless the player turns or tilts the sculpture fast (WHIRL). Returns what
+// happened, for the screen.
 export function step(st) {
   st.tick++;
-  const by = turned(st.yaw, -st.looked), whirl = !st.spin && Math.min(by, YAW_STEPS - by) > WHIRL;
+  const by = turned(st.yaw, -st.looked), turn = Math.min(by, YAW_STEPS - by), tilt = Math.abs(st.pitch - st.tilted);
+  if (!st.spin && (turn || tilt)) {
+    const n = st.tick - st.turnedAt, w = Math.min(n, 2);
+    if (turn > WHIRL * w || tilt > n) st.calm = st.tick + (turn > WHIRL * (w + 1) || tilt > n + 1 ? 1 : 0);
+  }
+  if (st.spin || turn || tilt) st.turnedAt = st.tick;
+  const whirl = !st.spin && st.tick <= st.calm;
   if (st.hold > 0) st.hold--; // the view holds still while a shot the camera swung for flies (swing())
   else {
     st.yaw = turned(st.yaw, st.spin);
@@ -910,13 +927,13 @@ export function step(st) {
   }
   // How long crew on the pads have waited with nothing of theirs in view (target()).
   if (shots.length || landed.length) st.quiet = 0;
-  else if (st.slots.some(s => s && s.count > 0 && !(s.land > 0) && st.exposed[s.color].size)) st.quiet++;
+  else if (st.slots.some(s => s && s.count > 0 && !(s.land > 0) && st.exposed[s.color].size)) { if (!whirl) st.quiet++; } // held for the player's turn, they are not waiting
   else { st.quiet = 0; st.seekH = -2; }
   // A sliver does for the one shot the camera swung for; the height it swung to stays while shots
   // keep flying, until LINGER quiet ticks (or nobody waiting) send it home.
   if (!st.quiet) st.sliver = false;
   if (st.quiet === LINGER) st.seekH = -2;
-  st.looked = st.yaw;
+  st.looked = st.yaw; st.tilted = st.pitch;
   return { landed, shots };
 }
 
@@ -960,8 +977,8 @@ export function pace(st, down = false) {
 }
 
 // Nothing would change in a tick but the clock: no shot in the air, nobody landing, nothing that
-// can fire.
-const idle = st => !st.flying.length && st.slots.every(s => !s || (!(s.land > 0) && !(s.count > 0 && st.exposed[s.color].size)));
+// can fire, and no view the player just set for the next tick to measure (WHIRL).
+const idle = st => st.yaw === st.looked && st.pitch === st.tilted && !st.flying.length && st.slots.every(s => !s || (!(s.land > 0) && !(s.count > 0 && st.exposed[s.color].size)));
 
 // Runs the game's ticks until st.tick is `tick` (a quiet board skips straight there, the
 // sculpture turning as it would).
@@ -972,7 +989,8 @@ export function advance(st, tick) {
       st.yaw = turned(st.yaw, st.spin * dt);
       const steps = (Math.floor(tick / SEEK_STEP) - Math.floor(st.tick / SEEK_STEP)) * SEEK_JUMP; // as step() does
       if (st.spin) st.pitch += Math.sign(st.home - st.pitch) * Math.min(steps, Math.abs(st.home - st.pitch));
-      st.quiet = 0; st.seekH = -2; st.sliver = false; st.looked = st.yaw;
+      st.quiet = 0; st.seekH = -2; st.sliver = false; st.looked = st.yaw; st.tilted = st.pitch;
+      if (st.spin) st.turnedAt = tick;
       st.tick = tick;
       break;
     }
