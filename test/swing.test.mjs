@@ -93,6 +93,33 @@ test('a swing that finds nothing is not searched for again while the board and t
   assert.ok(ahead > 1000 && asked - ahead < 100, `asked ahead, the camera looked from ${ahead} views; the tick after it looked from ${asked - ahead} more`);
 });
 
+test('a swing the screen asked for before its tick is not searched for again by the tick, and goes to the same view (3dec)', () => {
+  // The pit: green shows only from high above, so the search looks from many views to find it.
+  const ready = () => {
+    const st = makeBoard(pit());
+    st.slots = [crew(0, 1, 1)];
+    while (st.tick < SEEK) step(st);
+    return st;
+  };
+  const counted = st => {
+    const box = { looks: 0 };
+    st.camD = new Proxy(st.camD, { get: (t, k) => { if (typeof k === 'string' && /^\d+$/.test(k)) box.looks++; return t[k]; }, set: (t, k, v) => { t[k] = v; return true; } });
+    return box;
+  };
+  const plain = ready(), pc = counted(plain);
+  const r0 = step(plain);
+  const asked = ready(), ac = counted(asked);
+  const v = swingNext(asked);
+  const ahead = ac.looks;
+  const r1 = step(asked);
+  assert.ok(v && ahead > 50, `asked ahead, the camera looked from ${ahead} views and found ${v}`);
+  assert.ok(ac.looks - ahead < ahead / 4, `the tick after it looked from ${ac.looks - ahead} more views, against ${pc.looks} when not asked first`);
+  assert.deepEqual([asked.yaw, asked.pitch], [plain.yaw, plain.pitch], 'the same swing as a board not asked first');
+  assert.deepEqual([v[0], v[1]], [plain.yaw, plain.pitch], 'and the view the screen was told');
+  assert.deepEqual(r1.shots.map(s => s.cell), r0.shots.map(s => s.cell), 'the same shots leave');
+  assert.deepEqual(checkOf(asked), checkOf(plain), 'and the boards are the same');
+});
+
 test('a view the player sets keeps its height: the height an earlier swing went to does not pull the camera back', () => {
   const m = pit();
   const st = makeBoard(m);
