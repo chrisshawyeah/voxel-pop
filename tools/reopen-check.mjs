@@ -1,7 +1,8 @@
 // Reopened after a minute or more away, before the first touch, the game loads the new
 // version, even in the middle of a level, and the level comes back as it was left (11nov).
 // Run: serve the repo (python3 -m http.server 8137), then node tools/reopen-check.mjs http://127.0.0.1:8137/
-// Playwright comes from the repo's own node_modules (npm i --no-save playwright), else from ~/code.
+// Playwright comes from the repo's own node_modules (npm i --no-save playwright), else from ~/code
+// (designjourneys has one).
 // Serves the branch at BASE; the page's build mark is rewritten per request: the document the
 // browser loads says `doc`, the live page the game checks says `live`. "Away" is made by holding the
 // page's frames (requestAnimationFrame) and moving its clock (Date.now) on; "hidden" and "visible"
@@ -28,10 +29,7 @@
 //        S. another version went live after the new one was found: on coming back the newest one loads.
 //        T. a mouse hovering a front before the check came back counts as a touch: keeps the old version.
 //        U. offline as it comes back, online again before a touch: the check is tried again and loads it.
-import { createRequire } from 'node:module';
-const playwright = from => createRequire(from)('playwright');
-let chromium;
-try { ({ chromium } = playwright(new URL('../package.json', import.meta.url))); } catch { ({ chromium } = playwright(process.env.HOME + '/code/package.json')); }
+import { chromium } from './playwright.mjs';
 const BASE = process.argv[2] || 'http://127.0.0.1:8137/';
 const browser = await chromium.launch();
 let bad = 0;

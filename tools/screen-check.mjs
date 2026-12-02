@@ -76,7 +76,9 @@ try {
           // How far the screen turned while the shot flew (for a landing).
           const turned = f => (c.from.has(f) ? Math.abs(Math.atan2(Math.sin(v.shown[0] - c.from.get(f)), Math.cos(v.shown[0] - c.from.get(f)))) * 180 / Math.PI : -1);
           // swung: the shot left in the tick the camera swung round for crew who wait (js/logic.js swing()).
-          const rec = (f, when, px) => c.res.push({ when, share: (px.get(f.cell) || 0) / face, hand: v.hand, speed: window.crumble.speed, tick: st.tick, cell: f.cell, dYaw, dPitch, turned: turned(f), swung: when === 'leave' && st.hold === R.FLIGHT });
+          // That tick set hold to FLIGHT and each tick after takes one off, and at 4x the frame runs
+          // more ticks after it, so the swing was at tick + hold - FLIGHT.
+          const rec = (f, when, px) => c.res.push({ when, share: (px.get(f.cell) || 0) / face, hand: v.hand, speed: window.crumble.speed, tick: st.tick, cell: f.cell, dYaw, dPitch, turned: turned(f), swung: when === 'leave' && st.hold > 0 && f.from === st.tick + st.hold - R.FLIGHT });
           if (fresh.length) { const px = picture(null); for (const f of fresh) { c.seen.add(f); c.from.set(f, v.shown[0]); rec(f, 'leave', px); } }
           for (const f of gone) rec(f, 'land', picture(f)); // each with only itself put back: another popping this frame does not count as covering it
         }

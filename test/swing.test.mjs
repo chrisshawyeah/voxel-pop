@@ -173,3 +173,34 @@ test('an undo while the camera has swung keeps the height the player left it at,
   assert.ok(back, 'the attempt saved after the undo restores');
   assert.deepEqual([checkOf(back.board), back.board.pitch, back.board.home], [checkOf(att.board), att.board.pitch, att.board.home], 'to the same board and view');
 });
+
+test('an undo of a send made while the camera had swung keeps the height the player left it at, not the swing\'s, and plays back the same', () => {
+  // Green's swing takes the camera up over the pit (two green cubes, so green still waits after its
+  // first shot) and a blue crew member is sent while it is up there. Later the player tilts the
+  // camera low and lets go, and then undoes the send, the sculpture turning on its own.
+  const m = pit();
+  m.cells[at(m, 1, 2, 1)] = 2;
+  const start = makeBoard(m);
+  start.slots[0] = crew(0, 1, 2);
+  start.columns = [[crew(1, 2, 3)]]; // blue: nothing of theirs on the board, they just sit
+  const att = new Attempt(cloneBoard(start)), look = V.newLook();
+  while (att.board.hold === 0 && att.board.tick < 4 * SEEK) tickGame(att.board);
+  assert.ok(att.board.pitch > START_PITCH + 10, `the camera swung up over the pit (pitch ${att.board.pitch})`);
+  assert.ok(att.send(0), 'blue is sent');
+  for (let k = 0; k < 20; k++) tickGame(att.board);
+  const low = START_PITCH - 3;
+  att.view(att.board.yaw, low, 0);
+  for (let k = 0; k < 10; k++) tickGame(att.board);
+  att.view(att.board.yaw, low, TURN);
+  for (let k = 0; k < 10; k++) tickGame(att.board);
+  V.settleOn(look, att.board);
+  const home = att.board.home;
+  att.undo();
+  V.keepView(look, att, home);
+  const seen = new Set();
+  for (let k = 0; k < 60; k++) { tickGame(att.board); seen.add(att.board.pitch); }
+  assert.deepEqual([...seen], [low], 'the camera stays at the height the player left it at');
+  const back = Attempt.restore(start, JSON.parse(JSON.stringify(att.save())));
+  assert.ok(back, 'the attempt saved after the undo restores');
+  assert.deepEqual([checkOf(back.board), back.board.pitch, back.board.home, back.board.seekH], [checkOf(att.board), att.board.pitch, att.board.home, att.board.seekH], 'to the same board and view');
+});

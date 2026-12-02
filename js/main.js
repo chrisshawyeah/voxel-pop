@@ -719,7 +719,7 @@ function teach() {
       else { learn(TICK_SEEN); tickShown = -1; }
     }
     if (!text && !(taught & PARK)) {
-      if (!lesson) {
+      if (!lesson && !levelsAt) { // not while every level shows, nor until its close is handled: that time is no sleep (levelsClosed())
         const p = padState.find(p => p && p.who >= 0 && !p.awake && now - p.since >= 500);
         if (p) lesson = { id: p.who, shown: 0, woke: false };
       }
@@ -954,7 +954,7 @@ function ending() {
   const g = gen;
   const more = () => {
     if (g !== gen || state !== 'done') return;
-    if (!levelsBox.open) { fx.party(); stage.finale(); } // none piles up under the page (frame())
+    if (!levelsBox.open && document.visibilityState === 'visible') { fx.party(); stage.finale(); } // none piles up under the page or on a hidden page (frame())
     partyTimer = setTimeout(more, 2600);
   };
   partyTimer = setTimeout(more, 2600);
@@ -1207,7 +1207,7 @@ function showView(dt) {
   // The speed is distance over time, smoothed over about 60 ms, so it does not depend on how often
   // the screen reports the finger.
   cv.addEventListener('pointermove', e => {
-    if (e.pointerId !== finger) return;
+    if (e.pointerId !== finger || look.hand !== 'drag') return; // let go as every level opened over it (openLevels)
     const dx = e.clientX - lastX, dy = e.clientY - lastY, ms = e.timeStamp - lastT;
     const p0 = look.pitch;
     V.drag(look, dx, dy);
@@ -1224,6 +1224,7 @@ function showView(dt) {
   const end = e => {
     if (e.pointerId !== finger) return;
     finger = null;
+    if (look.hand !== 'drag') return; // let go already, as every level opened over it
     const still = e.timeStamp - lastT > 90;
     V.letGo(look, still ? 0 : vy, still ? 0 : vp);
   };
@@ -1283,11 +1284,13 @@ function renderLevels() {
   }).join('');
   renderMoreGames();
 }
-let levelsAt = 0; // when the page last opened (performance.now()): the rules wait from then until it shuts
+let levelsAt = 0; // when the page opened (performance.now()): the rules wait from then until it shuts; 0 once its close is handled
 function openLevels() {
   if (state === 'gone' || levelsBox.open) return;
+  sound.unlock(); // a tap: a level left half-played can come back firing (closeLevels())
   closePreview(); inspect(-1);
   clearTimeout(holdTimer); // a touch resting on a front under the page never lifts there: its hold never shows
+  if (look.hand === 'drag') V.letGo(look, 0, 0); // and a finger on the sculpture lets go of it, still: behind the page it turns nothing
   renderLevels();
   levelsBox.showModal();
   levelsAt = performance.now();
@@ -1299,15 +1302,18 @@ function openLevels() {
 // However the page shuts (a tile, Restart, Close, Escape), what waited for it goes on at once, even
 // with the sculpture still loading (no ticks yet): a lesson on screen counts again, and a new version
 // loads if nothing is lost by it now. A crew member asleep since before it opened has slept no longer
-// for it, since the rules waited too (the parking lesson's half a second, teach()).
+// for it, since the rules waited too (the parking lesson's half a second, teach()). The page's close
+// event comes a moment after it shuts, and a frame can tick before it: no sleeper starts the lesson
+// until then.
 function levelsClosed() {
   const paused = performance.now() - levelsAt;
-  for (const p of padState) if (p && p.since < levelsAt) p.since += paused;
+  for (const p of padState) if (p && p.since <= levelsAt) p.since += paused;
+  levelsAt = 0;
   teach();
   loadNewBuildWhenFree();
 }
 levelsBox.addEventListener('close', levelsClosed);
-const closeLevels = () => { if (levelsBox.open) levelsBox.close(); };
+const closeLevels = () => { sound.unlock(); if (levelsBox.open) levelsBox.close(); }; // a tap: the level under it may be firing already
 // A tile: the level being played goes on as it is; any other starts, as the arrows start it.
 function pickLevel(n) {
   closeLevels();
@@ -1322,8 +1328,8 @@ $('levels-close').addEventListener('click', closeLevels);
 $('restart').addEventListener('click', () => { closeLevels(); start(current, true); });
 
 $('undo').addEventListener('click', undo);
-$('prev').addEventListener('click', () => start(current - 1));
-$('next').addEventListener('click', () => start(current + 1));
+$('prev').addEventListener('click', () => { sound.unlock(); start(current - 1); }); // a level left half-played comes back firing
+$('next').addEventListener('click', () => { sound.unlock(); start(current + 1); });
 $('again').addEventListener('click', openLevels);
 window.addEventListener('resize', () => { stage.resize(); fx.resize(); closePreview(); });
 new ResizeObserver(() => stage.resize()).observe($('stage'));
