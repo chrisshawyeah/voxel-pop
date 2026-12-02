@@ -535,7 +535,10 @@ export function humanMisses(def, used, unaided, margin = 0) {
     const [lo, hi] = def.unaided;
     const a = hi < 100 ? Math.max(0, unaided.rate - hi + margin) : 0, b = lo > 0 ? Math.max(0, lo + margin - unaided.rate) : 0;
     if (a || b) out.push(`a person who never uses the power-up wins ${unaided.rate}%, outside ${lo}-${hi}%`);
-    miss += a + b;
+    // Too easy without it: also how soon those wins come (the shares won within 1 to 10 tries, up to
+    // one point in all), so a tuner sees a level grow harder before its rate within ten tries falls.
+    const soon = a && unaided.within ? unaided.within.slice(1).reduce((x, y) => x + y, 0) / 1000 : 0;
+    miss += a + b + soon;
   }
   return { miss, text: out };
 }

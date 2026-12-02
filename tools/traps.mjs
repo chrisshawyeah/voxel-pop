@@ -188,6 +188,7 @@ if (cmd === 'check') {
   // --strands=N lets N strands by (tools/players.mjs strandOf); the level tests want none, so only a
   // check of the tuner's other stages on a board known to strand uses it.
   const strandsOk = Number(opt('strands', 0));
+  const peopleFirst = opt('order', '') === 'people';
   const looks = quick ? {
     follow: b => measure(forecastFirst, b, 779, quick), power: b => measure((x, r) => forecastFirst(x, r, LAND, true), b, 779, quick),
     back: b => measure(backtrack, b, 781, Math.ceil(quick / 3)), backPower: b => measure((x, r) => backtrack(x, r, 50, LAND, true), b, 781, Math.ceil(quick / 3)),
@@ -272,9 +273,12 @@ if (cmd === 'check') {
       const gmiss = Math.max(0, h - g - 6) + (lo > 0 ? Math.max(0, lo + 3 - g) : 0) + (hi < 100 ? Math.max(0, g - hi + 3) : 0)
         + (level >= 3 ? Math.max(0, g - 99) : 0) + (level >= 1 ? Math.max(0, h - 99) : 0);
       // A person's bands (tools/players.mjs humanMisses, 3 points inside their edges).
-      const hm = !gmiss && humanMisses(def, hu, hn, 3).miss;
+      const hm = (!gmiss || peopleFirst) && humanMisses(def, hu, hn, 3).miss;
+      // --order=people ranks a person's bands above the greedy band: for a level whose hardest
+      // band is a person's (the unaided band of a level built around its power-up).
       if (strands > strandsOk) r.miss = STRANDS + strands;
-      else if (gmiss) r.miss = 3000 + Math.min(gmiss, 999);
+      else if (peopleFirst && hm) r.miss = 3000 + Math.min(hm, 999);
+      else if (gmiss) r.miss = (peopleFirst ? 2000 : 3000) + Math.min(gmiss, 999);
       else if (hm) r.miss = 2000 + Math.min(hm, 999);
       // On a level built around its power-up (`needs`), the follower and the undo player use it, and
       // then the follower who never uses it must win at most the level's `bare` band (2 points inside).
