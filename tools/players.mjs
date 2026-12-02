@@ -18,8 +18,12 @@
 //   never needs a guess about a "?". It does see inside the sculpture, which the screen shows
 //   only through the forecast on each front (js/logic.js forecast()).
 // forecastFirst, hastyForecast and backtrack (further down) play by that forecast, the way a
-// player who reads it does: they measure how much of a level the forecast plays for you.
-import { cloneBoard, deploy, settle, isWon, freeSlot, tickGame, isJammed, busy, forecast, fates, pace, removeCube, STALL, FAST, TICK_RATE } from '../js/logic.js';
+// player who reads it does: they measure how much of a level the forecast plays for you. Each
+// level gives one power-up (js/logic.js usePower): these players never use it, unless asked to
+// (forecastFirst and backtrack with `power`: the player who uses it well, rescue() and swapFor()).
+// The planning player uses it only when asked (plan's `power` option): a level's own test asks it
+// to win without, so no level is ever impossible without its power-up.
+import { cloneBoard, deploy, settle, isWon, freeSlot, tickGame, isJammed, busy, forecast, fates, pace, removeCube, canPower, usePower, STALL, FAST, TICK_RATE } from '../js/logic.js';
 import { rng } from '../js/levels.js';
 
 // The game's landing pause (LAND in js/main.js) in ticks, and the gaps a quick player leaves
@@ -62,6 +66,11 @@ export function onClock(board, gap, choose, land = LAND, patient = false) {
     const due = t + (FAST - part) / speed; // when the next tick runs
     if (t >= ask && freeSlot(st) >= 0) {
       const ci = choose(st);
+      if (ci !== null && typeof ci === 'object') { // a power-up used (a planned line's { power: arg })
+        if (!usePower(st, ci.power)) return end(false);
+        ask = t + g;
+        continue;
+      }
       if (ci >= 0) {
         if (!deploy(st, ci, land)) return end(false);
         sends++;
@@ -173,17 +182,58 @@ export function byForecast(st, rand, land = LAND, skip = null) {
 const order = o => [...o.ticks, ...o.others, ...o.rest];
 
 // Waits for the pads to stop, then sends by the forecast: a clean tick if there is one, else the
-// front that leaves the least parked, else any front. Never undoes. { win, sends }.
-export function forecastFirst(board, rand, land = LAND) {
+// front that leaves the least parked, else any front. Never undoes. { win, sends, used }. With
+// `power`, it uses the level's power-up well: a pad or a lift when it runs out of room (rescue()),
+// a swap when no front shows a tick but one would after the swap (swapFor()).
+export function forecastFirst(board, rand, land = LAND, power = false) {
   const st = cloneBoard(board);
-  let sends = 0;
+  let sends = 0, used = false;
   for (;;) {
     settle(st);
-    if (isWon(st)) return { win: true, sends };
-    if (isJammed(st)) return { win: false, sends };
-    deploy(st, order(byForecast(st, rand, land))[0], land);
+    if (isWon(st)) return { win: true, sends, used };
+    if (isJammed(st)) {
+      if (power && rescue(st)) { used = true; continue; }
+      return { win: false, sends, used };
+    }
+    const o = byForecast(st, rand, land);
+    const sw = power && !o.ticks.length ? swapFor(st, land) : -1;
+    if (sw >= 0) { usePower(st, sw); used = true; deploy(st, sw, land); }
+    else deploy(st, order(o)[0], land);
     sends++;
   }
+}
+
+// Out of room, a pad or a lift gets a player going again: one more pad, or the crew member on a pad
+// with the most shots left back to its line. Used only while there is crew in a line to send (with
+// every line empty, more room changes nothing). True when it used it.
+export function rescue(st) {
+  const p = st.power;
+  if (!p || !(p.left > 0) || !st.columns.some(c => c.length)) return false;
+  if (p.kind === 'pad') return !!usePower(st, -1);
+  if (p.kind === 'lift') {
+    let best = -1;
+    st.slots.forEach((s, i) => { if (s && (best < 0 || s.count > st.slots[best].count)) best = i; });
+    return best >= 0 && !!usePower(st, best);
+  }
+  return false;
+}
+
+// A swap that makes a tick: the first line whose crew member second in line, swapped to the front,
+// is forecast to finish and strand nobody (a "?" second in line is not looked at: the player cannot
+// see who it is). -1 when there is none or no swap to use.
+export function swapFor(st, land = LAND) {
+  if (!st.power || st.power.kind !== 'swap' || !(st.power.left > 0) || freeSlot(st) < 0) return -1;
+  let base = null;
+  for (let ci = 0; ci < st.columns.length; ci++) {
+    const col = st.columns[ci];
+    if (col.length < 2 || col[1].hidden || !canPower(st, ci)) continue;
+    const sim = cloneBoard(st);
+    usePower(sim, ci);
+    if (!base) base = st.slots.some(Boolean) ? fates(st) : new Map();
+    const f = forecast(sim, ci, land, base);
+    if (f && f.finishes && !f.strands.length) return ci;
+  }
+  return -1;
 }
 
 // The same player in a hurry, on the game's clock: every `gap` ms, with shots in the air, it looks
@@ -200,12 +250,12 @@ export function hastyForecast(board, rand, gap = HASTY_GAP, land = LAND) {
 // tries the next front in its order from that board; when every front from a board has been tried
 // it takes back the send before, and it never tries a board it already lost from again. It gives up
 // after `cap` undos. { win, sends (every send, those taken back too), undos }.
-export function backtrack(board, rand, cap = 50, land = LAND) {
+export function backtrack(board, rand, cap = 50, land = LAND, power = false) {
   const keyOf = st => {
     let k = `${st.h1},${st.h2}|`;
-    for (const c of st.columns) k += `${c.length},`;
+    for (const c of st.columns) k += `${c.length}.${c.length ? c[0].id : ''},`;
     for (const s of st.slots) k += s ? `${s.id}.${s.count},` : '_,';
-    return k;
+    return k + (st.power ? st.power.left : '');
   };
   const lost = new Set();
   const path = [];
@@ -216,6 +266,21 @@ export function backtrack(board, rand, cap = 50, land = LAND) {
     if (isWon(st)) return { win: true, sends, undos };
     let ci;
     if (!isJammed(st) && !lost.has(keyOf(st))) ci = order(byForecast(st, rand, land, cur.tried))[0];
+    // With `power`, the power-up is one more move from a board where nothing else is left to try:
+    // a pad or a lift (rescue()), or a swap that makes a tick (swapFor()), sending the swapped front.
+    if (ci === undefined && power && !cur.tried.has('power') && st.power && st.power.left > 0 && !isWon(st)) {
+      cur.tried.add('power');
+      const nx = cloneBoard(st);
+      const sw = swapFor(nx, land);
+      const ok = sw >= 0 ? (usePower(nx, sw), !!deploy(nx, sw, land)) : rescue(nx);
+      if (ok) {
+        settle(nx);
+        sends++;
+        path.push(cur);
+        cur = { st: nx, tried: new Set() };
+        continue;
+      }
+    }
     if (ci === undefined) {
       lost.add(keyOf(st));
       if (!path.length || undos >= cap) return { win: false, sends, undos };
@@ -333,9 +398,20 @@ export function measure(player, board, seed, plays) {
 // Fewer plays than the greedy check: each decision runs a forecast per front.
 export const FORECAST_PLAYS = 120;
 export const forecastCheck = board => measure(forecastFirst, board, 779, FORECAST_PLAYS);
+// The same player using the level's power-up well (forecastFirst with `power`), from the same seed.
+export const powerCheck = board => measure((b, r) => forecastFirst(b, r, LAND, true), board, 779, FORECAST_PLAYS);
 export const hastyForecastCheck = board => measure(hastyForecast, board, 780, FORECAST_PLAYS);
 export const BACKTRACK_PLAYS = 40;
 export const backtrackCheck = board => measure(backtrack, board, 781, BACKTRACK_PLAYS);
+export const backtrackPowerCheck = board => measure((b, r) => backtrack(b, r, 50, LAND, true), board, 781, BACKTRACK_PLAYS);
+// The curve's measures for a level (tests, tools/difficulty.mjs, tools/pick-deals.mjs and
+// tools/traps.mjs): the forecast follower and the backtracking player, using the power-up on a level
+// built around it (`needs`), never using it on the others. { fc, back, bare } where bare is the
+// follower who never uses it (on a `needs` level, it must win at most the level's `bare` band).
+export function curveChecks(def, board) {
+  if (!def.needs) { const fc = forecastCheck(board); return { fc, back: backtrackCheck(board), bare: fc }; }
+  return { fc: powerCheck(board), back: backtrackPowerCheck(board), bare: forecastCheck(board) };
+}
 
 // How long a winning line takes to fire, in seconds of the game's clock (onClock, the same speed
 // rule as the game), for a player who sends the moment a pad is free (no thinking); Infinity when
@@ -351,8 +427,10 @@ const OUT = Symbol('out of budget');
 // Returns { win: true | false | null (gave up after `budget` boards), boards, line, holds },
 // where line is a winning order of lines (0 = leftmost) with the hidden crew as actually dealt,
 // and holds says whether it passed `holds(line)` (lineHolds: it also wins with sends that
-// overlap in time). Without `holds` the line is the first one found and holds is true.
-export function plan(board, { budget = 60000, holds = null, lines = 400 } = {}) {
+// overlap in time). Without `holds` the line is the first one found and holds is true. With
+// `power`, it may use the level's power-up once, from a board with a pad free, as one more move,
+// written into the line as { power: arg } (usePower in js/logic.js; playLine plays it).
+export function plan(board, { budget = 60000, holds = null, lines = 400, power = false } = {}) {
   const st0 = cloneBoard(board);
   const pool = []; // the crew behind a "?", as colour:count; s.truth keeps where each really sits
   st0.columns.forEach(col => col.forEach(s => {
@@ -370,7 +448,7 @@ export function plan(board, { budget = 60000, holds = null, lines = 400 } = {}) 
     for (const c of st.columns) k += c.length ? `${c.length}.${c[0].color}.${c[0].count},` : '0,';
     k += '|';
     for (const s of st.slots) k += s ? `${s.color}.${s.count},` : '_,';
-    return k + '|' + pool.slice().sort().join(' ');
+    return k + '|' + pool.slice().sort().join(' ') + (power && st.power ? `|${st.power.left}` : '');
   };
   const free = st => st.slots.reduce((n, s) => n + !s, 0);
 
@@ -385,7 +463,19 @@ export function plan(board, { budget = 60000, holds = null, lines = 400 } = {}) 
       settle(nx);
       kids.push({ nx, ci, unknown: !!(d.revealed && d.revealed.unknown), score: free(nx) * 1e6 + nx.cleared });
     });
-    return kids.sort((a, b) => b.score - a.score || a.ci - b.ci);
+    kids.sort((a, b) => b.score - a.score || a.ci - b.ci);
+    // The power-up, tried after every send: each use it allows (a swap that would bring a "?" to the
+    // front is left out, as the player cannot see it).
+    if (power && st.power && st.power.left > 0) {
+      const args = st.power.kind === 'pad' ? [-1] : st.power.kind === 'swap' ? st.columns.map((c, i) => (c.length >= 2 && !c[1].unknown ? i : -2)).filter(i => i >= 0) : st.slots.map((x, i) => (x ? i : -2)).filter(i => i >= 0);
+      for (const arg of args) {
+        const nx = cloneBoard(st);
+        if (!usePower(nx, arg)) continue;
+        settle(nx);
+        kids.push({ nx, ci: { power: arg }, unknown: false, score: 0 });
+      }
+    }
+    return kids;
   };
   const reveal = (st, ci, pool, j) => {
     const nx = cloneBoard(st);

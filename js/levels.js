@@ -2,13 +2,23 @@
 // This is the file to edit. Change a number, save, reload the page; then run
 // `node tools/pick-deals.mjs <level>` to pick a deal for the new settings (see README.md).
 import { MODELS } from './models.js';
-import { makeBoard, cloneBoard, removeCube, revealLone, START_SLOTS, RULES, FLIGHT } from './logic.js';
+import { makeBoard, cloneBoard, removeCube, revealLone, START_SLOTS, RULES, FLIGHT, POWERS } from './logic.js';
 
 // One line per level, played top to bottom. Reorder, delete or copy lines freely.
 //   name    what the level is called on screen
 //   model   which sculpture from js/models.js
 //   cols    how many lines of crew wait at the bottom (2 to 5 fit a phone)
 //   pads    how many launch pads (2 to 5 fit a phone). Fewer pads is much harder.
+//   scale   how big the sculpture is built: 1 as drawn in js/models.js, 2 twice as many cubes
+//           across (eight times the cubes). The levels grow from about 1,100 cubes to 13,000.
+//   power   the power-up the level gives, to use once (js/logic.js usePower): 'pad' one more pad
+//           for the rest of the level, 'swap' the front crew of a line trades places with the one
+//           behind it, 'lift' a crew member on a pad goes back to the front of its line. One per
+//           level, set here; an unused one does not carry over.
+//   needs   (optional) true on a level built around its power-up: a player who never uses it
+//           should win at most `bare` % of plays (the forecast follower, tools/players.mjs), while
+//           the `follow` band and `undos` are measured on the player who uses it well; the planning
+//           player still wins without it, so the level is never impossible without it.
 //   crew    [smallest, largest] number one crew member carries. Each colour is split into crew
 //           of round sizes (steps of ten) in that range; the last of a colour takes what is left,
 //           so the numbers add up to the cubes exactly. Bigger crew means fewer sends, and more
@@ -46,29 +56,35 @@ import { makeBoard, cloneBoard, removeCube, revealLone, START_SLOTS, RULES, FLIG
 //           the solution, sending line j instead loses, though its front crew member could shoot
 //           right away. The tests prove every one (tools/traps.mjs finds and checks them).
 export const LEVELS = [
-  { name: 'Doughnut', model: 'donut', cols: 3, pads: 5, crew: [40, 60], hidden: 0, mix: 0, flip: 0, greedy: [95, 100], follow: [95, 100], undos: 0, deal: 0 },
-  { name: 'Snail', model: 'snail', cols: 4, pads: 2, crew: [60, 100], hidden: 0, mix: 0.2, flip: 0.8, greedy: [85, 95], follow: [95, 100], undos: 0, opening: 'park', deal: 46 },
-  { name: 'Cocoa Mug', model: 'mug', cols: 3, pads: 2, crew: [60, 100], hidden: 0, mix: 0.1, flip: 0.8, greedy: [80, 95], follow: [95, 100], undos: 0, deal: 8 },
-  { name: 'Beehive', model: 'beehive', pads: 3, hidden: 0, lines: ['brown 100, yellow 70, brown 60, yellow 80, grey 9', 'brown 63, charcoal 77, charcoal 70, yellow 80, charcoal 100, charcoal 100, yellow 70, white 6', 'yellow 64, yellow 100, brown 90'], solution: [0, 0, 2, 2, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 1, 1], traps: [[7, 2], [8, 2]], greedy: [81, 99], follow: [92, 100], undos: 1 },
-  { name: 'Ferris Wheel', model: 'ferris', pads: 3, hidden: 0, lines: ['red 40, teal 40, teal 50, teal 61, red 40, orange 50, grey 60, orange 60', 'red 40, blue 60, grey 54, grey 60, yellow 70, yellow 60', 'white 64, blue 60, white 70'], solution: [2,  2,  0,  0,  0,  1,  0,  1,  1,  2,  1,  1,  1,  0,  0,  0,  0], traps: [[7,  2],  [8,  0],  [8,  2],  [9,  0]], greedy: [64, 84], follow: [92, 100], undos: 1 },
-  { name: 'Carousel', model: 'carousel', pads: 3, hidden: 0, lines: ['orange 15, white 70, teal 70, teal 90, teal 70, white 129, white 110, red 96, white 80, teal 80, white 80, teal 100, yellow 57', 'blue 70, red 110', 'blue 80, blue 70, blue 71, blue 90, teal 70'], solution: [2, 1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0], traps: [[6, 2], [7, 2]], greedy: [59, 79], follow: [92, 100], undos: 1 },
-  { name: 'Treasure Chest', model: 'chest', pads: 3, hidden: 0, lines: ['green 90, green 99, brown 110, brown 90', 'green 70, red 70, red 78, brown 90', 'teal 78, teal 90, charcoal 70, charcoal 80, brown 79, charcoal 73, yellow 54', 'teal 70, brown 100'], solution: [0, 3, 3, 0, 0, 0, 2, 1, 2, 1, 1, 1, 2, 2, 2, 2, 2], traps: [[1, 2]], greedy: [40, 60], follow: [92, 100], undos: 1 },
-  { name: 'Globe', model: 'globe', pads: 3, hidden: 0, lines: ['yellow 70, yellow 100, grey 2, green 70, brown 100', 'brown 109, brown 90, blue 100, blue 70, white 16', 'yellow 64, green 70, green 112, blue 92, green 100'], solution: [1,  0,  0,  0,  0,  0,  1,  1,  1,  2,  2,  2,  2,  2,  1], traps: [[2,  1],  [3,  1],  [4,  1]], greedy: [41, 61], follow: [92, 100], undos: 1 },
-  { name: 'Treehouse', model: 'treehouse', pads: 3, hidden: 2, lines: ['orange 96, teal 96, ?yellow 4, grey 100, red 110', 'lilac 70, orange 110, ?orange 100', 'charcoal 83, grey 152, green 96, green 110', 'teal 110, red 113, brown 165, green 100'], solution: [0, 0, 0, 0, 0, 2, 2, 2, 2, 3, 3, 3, 3, 1, 1, 1], traps: [[6, 3], [7, 3]], greedy: [45, 65], follow: [67, 83], undos: 3 },
-  { name: 'Teapot', model: 'teapot', pads: 3, hidden: 2, lines: ['brown 40, blue 40, teal 40, white 55, ?blue 60, blue 40, ?blue 40', 'teal 60, orange 41, blue 60, yellow 5, teal 30, teal 30, blue 51, teal 30', 'brown 51, blue 50, teal 34, blue 40, blue 40'], solution: [0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 0, 2, 2, 2, 1, 1, 1, 1, 1], traps: [[2, 1]], greedy: [55, 80], follow: [60, 76], undos: 3 },
-  { name: 'Birdcage', model: 'birdcage', pads: 3, hidden: 0, lines: ['blue 110', 'teal 90, orange 4, white 29, teal 90, brown 80', 'yellow 80, teal 90, brown 100, brown 74, blue 110, blue 139, yellow 100, yellow 80, yellow 120, brown 110, charcoal 11, red 40, brown 110, teal 80', 'green 3, teal 74, yellow 80, yellow 80'], solution: [2, 0, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 2, 3, 2, 2, 3, 3, 3], traps: [[2, 1]], greedy: [10, 35], follow: [44, 60], undos: 3 },
-  { name: 'Submarine', model: 'submarine', pads: 3, hidden: 2, lines: ['white 59, orange 74, teal 56, grey 68, teal 80, ?orange 70, teal 60, yellow 60, yellow 50', 'orange 60, white 90, yellow 59, yellow 50, teal 60, grey 50, ?yellow 60', 'charcoal 3, orange 60, teal 70, teal 60, yellow 80, grey 70'], solution: [2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 2, 1, 0, 1, 1, 1, 1], traps: [[2, 1]], greedy: [50, 75], follow: [44, 60], undos: 3 },
-  { name: 'Jellyfish', model: 'jellyfish', pads: 3, hidden: 2, lines: ['teal 140, ?orange 63, pink 120, pink 90, lilac 90, lilac 130', 'teal 90, teal 90, lilac 161, ?pink 120, lilac 140', 'pink 90, pink 120'], solution: [2, 2, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1], traps: [[4, 1], [5, 1], [6, 1]], greedy: [10, 35], follow: [41, 57], undos: 2 },
-  { name: 'Space Station', model: 'station', pads: 3, hidden: 2, lines: ['orange 70, yellow 50, blue 67, charcoal 28, grey 89, ?blue 80', 'yellow 52, orange 53, white 50, white 60, white 50, white 90, orange 50, grey 80, ?white 80, grey 90', 'white 70'], solution: [2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0], traps: [[2, 0], [3, 0], [4, 0]], greedy: [0, 25], follow: [45, 61], undos: 6 },
-  { name: 'Windmill', model: 'windmill', pads: 3, hidden: 2, lines: ['brown 90, ?white 70', 'charcoal 5, grey 67, orange 90, ?orange 110, white 120', 'red 137, white 120, green 2, orange 112, orange 80, white 70, brown 123'], solution: [2, 2, 1, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2], traps: [[6, 2]], greedy: [30, 50], follow: [32, 48], undos: 6 },
-  { name: 'Hourglass', model: 'hourglass', pads: 3, hidden: 0, lines: ['orange 109, brown 60, brown 90, teal 100, teal 110', 'red 1, teal 80, yellow 90, yellow 80, brown 90, brown 60', 'teal 60, brown 64, teal 110, brown 60, brown 110'], solution: [2, 2, 2, 2, 2, 0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1], traps: [[9, 0], [10, 0], [11, 0]], greedy: [35, 60], follow: [42, 58], undos: 5 },
-  { name: 'Pagoda', model: 'pagoda', pads: 4, hidden: 2, lines: ['orange 110, teal 130, teal 120, white 110, brown 121, red 130', 'yellow 113, ?yellow 160, charcoal 114, ?charcoal 110, red 150, white 188, red 170', 'yellow 110, teal 115, orange 150, brown 120, red 114, charcoal 160, charcoal 140, white 110'], solution: [1, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2], traps: [[2, 0], [3, 0], [4, 2]], greedy: [10, 35], follow: [29, 45], undos: 6 },
-  { name: 'Airship', model: 'airship', pads: 3, hidden: 2, lines: ['yellow 124, teal 100, teal 95, teal 120, red 80, brown 80', 'orange 110, orange 80, orange 148, white 90, white 157, brown 84', 'yellow 120, teal 140, ?red 110, red 95, red 110, ?charcoal 22'], solution: [2, 2, 2, 1, 0, 0, 2, 2, 0, 1, 1, 0, 1, 1, 1, 0, 0, 2], traps: [[0, 0]], greedy: [5, 30], follow: [27, 43], undos: 6 },
-  { name: 'Lantern', model: 'lantern', pads: 3, hidden: 2, lines: ['green 9, ?white 90, charcoal 60, brown 60, red 65, red 60', 'yellow 100, brown 110, ?yellow 66, charcoal 65, yellow 60, brown 95', 'yellow 90, charcoal 80, charcoal 60, yellow 100, red 100, charcoal 110, orange 12, red 80, brown 60'], solution: [1, 1, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2], traps: [[10, 2]], greedy: [85, 100], follow: [95, 100], undos: 2 },
-  { name: 'Atom', model: 'atom', pads: 3, hidden: 2, lines: ['blue 50, yellow 43, yellow 60, ?orange 30, green 50', 'yellow 30, yellow 40, yellow 30, green 40, green 38, blue 40', 'teal 39, blue 40, blue 33, white 36, ?red 40', 'orange 51, teal 30, red 40, red 46, yellow 50'], solution: [0, 0, 2, 0, 0, 0, 2, 3, 2, 2, 2, 1, 1, 1, 1, 1, 1, 3, 3, 3, 3], traps: [[4, 2], [5, 2]], greedy: [0, 25], follow: [19, 35], undos: 6 },
+  { name: 'Doughnut', model: 'donut', scale: 1, power: 'pad', cols: 3, pads: 5, crew: [40, 60], hidden: 0, mix: 0, flip: 0, greedy: [95, 100], follow: [95, 100], undos: 0, deal: 0 },
+  { name: 'Snail', model: 'snail', scale: 1, power: 'swap', cols: 4, pads: 2, crew: [60, 100], hidden: 0, mix: 0.2, flip: 0.8, greedy: [85, 95], follow: [95, 100], undos: 0, opening: 'park', deal: 46 },
+  { name: 'Cocoa Mug', model: 'mug', scale: 1, power: 'lift', cols: 3, pads: 2, crew: [60, 100], hidden: 0, mix: 0.1, flip: 0.8, greedy: [80, 95], follow: [95, 100], undos: 0, deal: 8 },
+  { name: 'Beehive', model: 'beehive', scale: 1, power: 'pad', pads: 3, hidden: 0, lines: ['brown 100, yellow 70, brown 60, yellow 80, grey 9', 'brown 63, charcoal 77, charcoal 70, yellow 80, charcoal 100, charcoal 100, yellow 70, white 6', 'yellow 64, yellow 100, brown 90'], solution: [0, 0, 2, 2, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 1, 1], traps: [[7, 2], [8, 2]], greedy: [81, 99], follow: [92, 100], undos: 1 },
+  { name: 'Ferris Wheel', model: 'ferris', scale: 1.15, power: 'swap', pads: 3, hidden: 0, lines: ['red 44, teal 64, teal 80, teal 97, red 43, orange 63, grey 86, orange 76', 'red 43, blue 91, grey 78, grey 87, yellow 93, yellow 80', 'white 122, blue 91, white 133'], solution: [2, 2, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, 1, 0, 0, 0, 0], traps: [[7, 2], [8, 0], [8, 2]], greedy: [64, 84], follow: [92, 100], undos: 1 },
+  { name: 'Carousel', model: 'carousel', scale: 1, power: 'lift', pads: 3, hidden: 0, lines: ['orange 15, white 70, teal 70, teal 90, teal 70, white 129, white 110, red 96, white 80, teal 80, white 80, teal 100, yellow 57', 'blue 70, red 110', 'blue 80, blue 70, blue 71, blue 90, teal 70'], solution: [2, 1, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0], traps: [[6, 2], [7, 2]], greedy: [59, 79], follow: [92, 100], undos: 1 },
+  { name: 'Treasure Chest', model: 'chest', scale: 1.1, power: 'pad', pads: 3, hidden: 0, lines: ['green 145, green 159, brown 134, brown 110', 'green 112, red 96, red 106, brown 110', 'teal 103, teal 118, charcoal 100, charcoal 115, brown 96, charcoal 105, yellow 76', 'teal 92, brown 122'], solution: [0, 3, 3, 0, 0, 1, 0, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2], traps: [[1, 2]], greedy: [40, 60], follow: [92, 100], undos: 1 },
+  { name: 'Globe', model: 'globe', scale: 1.25, power: 'swap', pads: 3, hidden: 0, lines: ['yellow 122, yellow 174, grey 2, green 116, brown 251', 'brown 273, brown 226, blue 163, blue 114, white 23', 'yellow 111, green 116, green 186, blue 150, green 166'], solution: [1, 2, 2, 1, 2, 1, 2, 2, 0, 0, 1, 1, 0, 0, 0], traps: [[1, 0]], greedy: [41, 61], follow: [92, 100], undos: 1 },
+  { name: 'Treehouse', model: 'treehouse', scale: 1.15, power: 'lift', pads: 3, hidden: 2, lines: ['orange 138, teal 153, ?yellow 6, grey 126, red 197', 'lilac 179, orange 159, ?orange 144', 'charcoal 218, grey 191, green 127, green 146', 'teal 175, red 203, brown 274, green 133'], solution: [0, 0, 0, 0, 0, 2, 2, 2, 2, 3, 3, 3, 3, 1, 1, 1], traps: [[6, 3], [7, 3]], greedy: [45, 65], follow: [67, 83], undos: 3 },
+  { name: 'Teapot', model: 'teapot', scale: 1.5, power: 'pad', pads: 3, hidden: 2, lines: ['brown 108, blue 145, teal 109, white 132, blue 145, yellow 19, blue 145', 'teal 163, orange 271, blue 218, teal 82, teal 82, ?blue 220, teal 82', 'brown 137, blue 182, teal 93, ?blue 145, blue 185, blue 145'], solution: [0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1], traps: [[2, 1]], greedy: [55, 80], follow: [60, 76], undos: 3 },
+  { name: 'Birdcage', model: 'birdcage', scale: 1.25, power: 'swap', pads: 3, hidden: 0, lines: ['blue 255', 'teal 147, orange 11, white 52, teal 147, brown 133', 'yellow 156, teal 147, brown 166, blue 255, blue 322, yellow 196, yellow 156, yellow 236, brown 184, teal 121, brown 123, red 122, brown 183, teal 131', 'green 23, charcoal 29, yellow 156, yellow 156'], solution: [2, 0, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 1, 1, 1, 1], traps: [[2, 1]], greedy: [10, 35], follow: [44, 60], undos: 3 },
+  { name: 'Submarine', model: 'submarine', scale: 1, power: 'pad', pads: 3, hidden: 2, lines: ['white 59, orange 74, teal 56, grey 68, teal 80, ?orange 70, teal 60, yellow 60, yellow 50', 'orange 60, white 90, yellow 59, yellow 50, teal 60, grey 50, ?yellow 60', 'charcoal 3, orange 60, teal 70, teal 60, yellow 80, grey 70'], solution: [2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 2, 1, 0, 1, 1, 1, 1], traps: [[2, 1]], greedy: [50, 75], follow: [44, 60], undos: 3 },
+  { name: 'Jellyfish', model: 'jellyfish', scale: 1, power: 'pad', pads: 3, hidden: 2, lines: ['teal 140, ?orange 63, pink 120, pink 90, lilac 90, lilac 130', 'teal 90, teal 90, lilac 161, ?pink 120, lilac 140', 'pink 90, pink 120'], solution: [2, 2, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1], traps: [[4, 1], [5, 1], [6, 1]], greedy: [10, 35], follow: [41, 57], undos: 2 },
+  { name: 'Hourglass', model: 'hourglass', scale: 1, power: 'lift', pads: 3, hidden: 0, lines: ['orange 109, brown 60, brown 90, teal 100, teal 110', 'red 1, teal 80, yellow 90, yellow 80, brown 90, brown 60', 'teal 60, brown 64, teal 110, brown 60, brown 110'], solution: [2, 2, 2, 2, 2, 0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1], traps: [[9, 0], [10, 0], [11, 0]], greedy: [35, 60], follow: [42, 58], undos: 5 },
+  { name: 'Space Station', model: 'station', scale: 1.65, power: 'swap', pads: 3, hidden: 2, lines: ['orange 205, orange 287, yellow 557', 'orange 217, white 150, white 180, charcoal 72, white 210, grey 351, ?white 240, yellow 580, white 150, blue 493, grey 348, ?blue 588, grey 313', 'white 271'], solution: [2, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0], traps: [[5, 0], [6, 0], [7, 0]], greedy: [0, 25], follow: [45, 61], undos: 6 },
+  { name: 'Windmill', model: 'windmill', scale: 1.75, power: 'lift', pads: 3, hidden: 2, lines: ['white 473', 'orange 400, charcoal 35, white 473, ?orange 489', 'red 466, orange 497, ?white 276, brown 843, orange 356, grey 558, green 20, white 276, brown 1151'], solution: [0, 2, 2, 1, 2, 2, 2, 1, 1, 2, 2, 2, 2, 1], traps: [[9, 1], [10, 1], [11, 1]], greedy: [30, 50], follow: [32, 48], undos: 6 },
+  { name: 'Pagoda', model: 'pagoda', scale: 1, power: 'swap', pads: 4, hidden: 2, lines: ['orange 110, teal 130, teal 120, white 110, brown 121, red 130', 'yellow 113, ?yellow 160, white 188, charcoal 114, ?charcoal 110, red 150, red 170', 'yellow 110, teal 115, orange 150, brown 120, red 114, charcoal 160, charcoal 140, white 110'], solution: [1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2], traps: [[2, 0], [3, 0], [4, 0]], greedy: [10, 35], follow: [29, 45], undos: 6 },
+  { name: 'Airship', model: 'airship', scale: 1.75, power: 'lift', pads: 3, hidden: 2, lines: ['yellow 1335, teal 368, teal 350, teal 441, red 245, brown 399', 'orange 862, orange 627, orange 1160, white 392, white 684, brown 419', 'yellow 1292, teal 515, ?red 338, red 291, red 337, ?charcoal 94'], solution: [2, 2, 2, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 2, 2, 0, 0, 2], traps: [[0, 0]], greedy: [5, 30], follow: [27, 43], undos: 6 },
+  { name: 'Lantern', model: 'lantern', scale: 1.95, power: 'pad', pads: 3, hidden: 2, lines: ['green 1154, ?white 1137, charcoal 454, charcoal 419, brown 478', 'yellow 446, yellow 743, ?yellow 491, brown 412, brown 260', 'yellow 669, red 367, red 452, yellow 744, red 564, charcoal 767, orange 91, charcoal 419, red 339, charcoal 558, brown 260'], solution: [2, 1, 2, 1, 2, 1, 1, 1, 0, 0, 0, 2, 2, 2, 0, 0, 2, 2, 2, 2, 2], traps: [[9, 2]], greedy: [85, 100], follow: [95, 100], undos: 2 },
+  { name: 'Atom', model: 'atom', scale: 2.45, power: 'pad', needs: true, bare: [0, 15], pads: 3, hidden: 2, lines: ['yellow 656, yellow 915, ?orange 887, green 308', 'blue 635, yellow 610, blue 962, yellow 458, red 294, white 512, green 246', 'blue 769, teal 708, yellow 458, yellow 763, blue 769, ?red 256', 'orange 1508, red 256, green 234, teal 544'], solution: [2, 2, 0, 2, 1, 3, 3, 0, 0, 2, 2, 0, 1, 1, 1, 1, 1, 2, 1, 3, 3], traps: [[5, 0], [5, 1], [5, 2], [6, 0], [6, 1], [6, 2]], greedy: [0, 20], follow: [19, 35], undos: 6 },
 ];
 
 export const padsFor = def => def.pads || START_SLOTS;
+// The level's power-up, unused (js/logic.js usePower); a level that names none gives an extra pad.
+export function powerFor(def) {
+  const kind = def.power || 'pad';
+  if (!POWERS.includes(kind)) throw new Error(`${def.name}: ${kind} is not a power-up (${POWERS.join(', ')})`);
+  return { kind, left: 1 };
+}
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -82,14 +98,15 @@ export function rng(seed) {
 
 const seedOf = text => [...text].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619), 2166136261) >>> 0;
 
-// A sculpture, its bare board and how deep each cube sits, built once per sculpture.
+// A sculpture, its bare board and how deep each cube sits, built once per sculpture and size.
 const sculptures = new Map();
 export function modelFor(def) {
-  return sculpture(def.model).model;
+  return sculpture(def.model, def.scale).model;
 }
-function sculpture(name) {
-  if (!sculptures.has(name)) {
-    const model = MODELS[name]();
+function sculpture(name, scale = 1) {
+  const key = `${name}@${scale}`;
+  if (!sculptures.has(key)) {
+    const model = MODELS[name](scale);
     const base = makeBoard(model);
     // depth[i]: how many rounds of "pop every cube that can be hit" it takes to reach cube i.
     const depth = new Int16Array(base.cells.length);
@@ -99,9 +116,9 @@ function sculpture(name) {
       for (const i of open) depth[i] = round;
       for (const i of open) removeCube(sim, i);
     }
-    sculptures.set(name, { model, base, depth });
+    sculptures.set(key, { model, base, depth });
   }
-  return sculptures.get(name);
+  return sculptures.get(key);
 }
 
 // Splits one colour's cubes into crew of round sizes within [lo, hi]; the last takes the rest.
@@ -151,16 +168,17 @@ export function readLines(def, model, remaining) {
 // crew are written out by hand (`lines`) is read as written.
 export function dealLevel(def) {
   if (def.lines) {
-    const { model, base } = sculpture(def.model);
+    const { model, base } = sculpture(def.model, def.scale);
     const columns = readLines(def, model, base.remaining);
     const board = cloneBoard(base);
     board.slots = Array(padsFor(def)).fill(null);
     board.columns = columns;
+    board.power = powerFor(def);
     revealLone(board);
     const crew = columns.reduce((n, col) => n + col.length, 0);
     return { def, model, board, shooters: crew, hidden: columns.flat().filter(s => s.hidden).length };
   }
-  const { model, base, depth } = sculpture(def.model);
+  const { model, base, depth } = sculpture(def.model, def.scale);
   const rand = rng(seedOf(`${def.model}:${def.deal}`));
   // The crew: each colour's cubes in the order they open up (shallow first, then the targeting
   // rule), cut into crew; a crew member's `open` is how deep its cubes sit on average, 0 to 1.
@@ -213,6 +231,7 @@ export function dealLevel(def) {
   const board = cloneBoard(base);
   board.slots = Array(padsFor(def)).fill(null);
   board.columns = columns;
+  board.power = powerFor(def);
   revealLone(board);
   return { def, model, board, shooters: crew.length, hidden };
 }
@@ -238,7 +257,7 @@ function fingerprints(n) {
   const L = buildLevel(n);
   if (!prints.has(L.def)) {
     const shape = [[L.model.sx, L.model.sy, L.model.sz], Array.from(L.model.cells).join(''),
-      L.board.columns.map(col => col.map(s => [s.color, s.count, s.hidden ? 1 : 0])), L.board.slots.length];
+      L.board.columns.map(col => col.map(s => [s.color, s.count, s.hidden ? 1 : 0])), L.board.slots.length, L.board.power.kind];
     prints.set(L.def, { shape: hash(JSON.stringify(shape)), play: hash(JSON.stringify([RULES, FLIGHT, ...shape])) });
   }
   return prints.get(L.def);

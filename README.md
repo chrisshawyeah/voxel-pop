@@ -85,7 +85,27 @@ there while it is down, even with every pad taken), and never run faster than no
 member is still landing on its pad, so its flight up always ends before its first shot (`pace()`
 in `js/logic.js`).
 
-There are no coins, power-ups, menus or ads. Just 20 levels.
+Every level gives one power-up, free, to use once at any moment, out of room too (the button top
+right of the stage). The level decides which:
+
+- **Extra pad**: one more launch pad for the rest of the level (six fit on a phone).
+- **Swap**: tap it, then a line: its front crew member trades places with the one behind it (a "?"
+  there shows as it comes forward).
+- **Lift**: tap it, then a pad: that crew member goes back to the front of its line with the shots
+  it has left, and the pad is free.
+
+It is one per level and set by the level, not picked, and an unused one does not carry over: each
+level stays one puzzle with one known tool, and nothing piles up to make a later level easy. Out of
+room with an extra pad or a lift left, the button glows and the message offers it next to undo.
+Using it is a move like a send: undo takes it back (the power-up comes back too), and a saved attempt
+plays it again (`usePower()` and `Attempt.power()` in `js/logic.js`). One level is built around
+its own (`needs` in `js/levels.js`: 20, the atom; the submarine, jellyfish, hourglass and pagoda keep
+their first size and tuning until their bigger sculptures reach their bands): a player
+who reads the forecast but never uses the power-up wins at most 15% of plays, one who uses it well
+wins inside the level's band on the curve, and the planning player still finds a win without it, so
+no level is ever impossible without its power-up.
+
+There are no coins, menus or ads. Just 20 levels.
 
 Play: https://chrisshawyeah.github.io/voxel-pop/
 
@@ -164,7 +184,9 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   shows on the screen as it is hit (`js/view.js`; `test/view.test.mjs`, and
   `node tools/screen-check.mjs` in a browser). The one gap left is the rules' own: while it turns
   they look from the middle of each 64th of a turn (`VIEW_STEP` in `js/logic.js`), up to 2.8
-  degrees from the screen, so about one shot in 200 to 500 takes a cube that showed them only a
+  degrees from the screen; on a sculpture built bigger, reaching more than `VIEW_REACH` (24) cells
+  from its middle, half that step for each doubling of its reach (`viewStep`), so the gap spans no
+  more of its smaller cubes. About one shot in 100 to 500 takes a cube that showed them only a
   sliver and the screen not at all.
 - Errors and slow play are reported to GlitchTip, Chris's error tracker (project `crumble-crew`):
   a script error or a promise nobody caught, and "slow" when the frames stay under 20 a second for
@@ -184,7 +206,9 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | To change | Edit |
 |---|---|
 | The levels: order, crew sizes, lines, pads, hidden crew, how hard | `js/levels.js`, the `LEVELS` list at the top. Every setting is explained there. After a change, pick a new deal (below). |
-| The sculptures, or add your own | `js/models.js`. Each one is a short function; the top of the file says how. |
+| The sculptures, or add your own | `js/models.js`. Each one is a short function; the top of the file says how. Each is drawn in design units and built at any size (`scale` in `js/levels.js`): round parts come out smooth, plates and stripes one unit thick are `scale` cubes thick. |
+| The power-ups: which level gives which, and what each does | `power` (and `needs`, `bare`) in `js/levels.js`; `usePower()`, `canPower()` and `POWERS` in `js/logic.js`; the button is `showPower()` in `js/main.js` and `.power` in `css/game.css` |
+| How fast a big sculpture is eaten | `VOLLEY_CUBES` in `js/logic.js`: a crew member fires one more shot a tick for every 1,300 cubes, so a sculpture ten times the size plays in about the same time |
 | The colours | `COLORS` at the top of `js/models.js`. No two colours in one sculpture should be easy to mix up, since crew are told apart by colour alone. |
 | The rules: what can be hit, what the camera sees, which cube a shot takes, when you are out of room | `js/logic.js` |
 | What a win, a clean clear, a loss and the ending do, shot speed | `js/main.js` (`FIRE_GAP`, from `TICK_RATE` in `js/logic.js`, `LAND`, `NEXT_AFTER`, `win()`, `ending()`, `jam()`, `tick()`); how long a shot flies is `FLIGHT` in `js/logic.js` |
@@ -208,6 +232,15 @@ so opening `index.html` straight from the disk does not work):
 
     npx serve .
 
+The sculptures grow with the levels: the teaching levels keep their size (364 to 959 cubes), then
+from about 1,100 cubes on level 4 to 12,700 on the atom, level 20 (`scale` from 1 to 2.45), with
+the crew's numbers grown to match. On the atom a rules tick takes 0.3 to 0.7 ms on average on a
+desktop, under 3 ms for 95 ticks in 100; the slowest, up to about 6 ms on a busy machine, are the
+ticks where the turning sculpture reaches a new view (one in seven). The sight checks keep each
+cube's answer for the view and the cubes that hid it, and each colour's cubes in aim order for the
+view, so a shot costs only the cubes it looks past (`aimList()`, `sightCaches()` in `js/logic.js`). On a big sculpture the forecasts under the
+fronts are worked out every 15 changes while shots fly (`BIG_FC` in `js/main.js`).
+
 Each level is dealt from its line in `js/levels.js`; the game never searches. Test players in
 `tools/players.mjs` measure a level: a *planning* player that searches for a winning order
 knowing only what the screen shows (every line, through the preview, and a "?" as unknown until
@@ -216,7 +249,14 @@ now. A level is right when the planning player wins it with a line that also win
 sends overlap in time (played 0, 150, 300 and 600 ms apart with the game's landing pause and the
 game's own clock, the 4x speed-up included, shots still in the air, each tap at its real time,
 between two ticks when that is when it falls: `playLine()` on `onClock()`),
-and the greedy player wins about as often as the level's `greedy` band says. Beside it: a *hasty
+and the greedy player wins about as often as the level's `greedy` band says. The players never use
+the level's power-up, except the *power* follower (`forecastFirst` with `power`: an extra pad or a
+lift when out of room, a swap when it turns a front into a tick) and, on a level built around its
+power-up, the follower with undo, which uses it the same way before taking a send back (`backtrack`
+with `power`); the planning player can use it too when asked (`plan` with `power`), but the level
+tests ask it to win without. On those levels (`needs`) the curve is measured on the players who use
+it, and the follower who never does must win inside the level's `bare` band (`curveChecks()`).
+Beside it: a *hasty
 greedy* player, tapping whatever is ready every 150 ms (it may win at most 10 points more than
 the greedy one, and from level 2 on it must lose sometimes); a *forecast follower* that sends
 whatever the forecast says finishes and strands nobody, waiting for the pads to stop
@@ -241,7 +281,8 @@ before it, except a level whose band sits wholly above the one before (the breat
 undos stay at most 3 up to level 12 and at most 6 after, and from one level to the next rise by at
 most 4 and fall by at most 1 (the breather left out). The median jumps from 0 to a level's full
 depth once the follower wins less than half the time, which is why one level may rise by 3 at once
-(the hourglass, level 16, at 3; then 4 and 5).
+(the space station, level 15, at 3; then 3, 4, 4 and 6). The hourglass, which needs no undo at its
+first size, comes before it, as level 14.
 `curveMisses()` in `tools/players.mjs` checks it all; the tests and the deal picker both use it.
 
 Since a crew member can hit its colour from any side, a colour all on the outside never makes
@@ -278,6 +319,10 @@ After changing a dealt level's settings (levels 1 to 3), pick a deal for them, t
     node tools/pick-deals.mjs 12 --write    # ... and writes it into js/levels.js
     node tools/pick-deals.mjs --write       # every level, written into js/levels.js
     npm test
+
+The level tests measure the levels side by side, a worker thread each, as many at once as the
+machine has cores less one (`LEVEL_WORKERS=4 npm test` sets it; `test/level-measures.mjs`): the big
+sculptures take many minutes each, the atom most of an hour on a busy machine.
 
 The picker keeps a deal that passes everything above, the curve included, against the levels
 next to it as they are stored; when none does, the one that misses least, and it says what it

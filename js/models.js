@@ -26,69 +26,115 @@ export const COLORS = {
 // alone. Pale pairs (cream and white, cream and yellow), red and pink, blue and purple, and
 // terracotta and brown are the ones to avoid together.
 
+// A sculpture is drawn in design units, the same numbers at every size; `k` (1 or more) is how many
+// cubes one design unit spans, so a level can grow its sculpture (`scale` in js/levels.js) while it
+// stays recognisably the same. The tests passed to fill, paint and each get the design cell the cube
+// sits in (whole numbers, so `y === 9` and `x % 4 === 0` keep their meaning: a plate one unit thick
+// is k cubes thick); the round shapes below (ball, rod, hoop) are tested at each cube's own middle in
+// design units, so they come out smooth at a bigger size. bands() and depth() count design units
+// too, so a layer one unit thick is k cubes thick. At k = 1 every sculpture is cube for cube what it
+// always was.
 class Sculpt {
-  constructor(sx, sy, sz) {
-    Object.assign(this, { sx, sy, sz, cx: (sx - 1) / 2, cy: (sy - 1) / 2, cz: (sz - 1) / 2 });
-    this.cells = new Uint8Array(sx * sy * sz);
+  constructor(sx, sy, sz, k = 1) {
+    const n = [sx, sy, sz].map(v => Math.max(1, Math.round(v * k)));
+    Object.assign(this, { k, dx: sx, dy: sy, dz: sz, sx: n[0], sy: n[1], sz: n[2], cx: (sx - 1) / 2, cy: (sy - 1) / 2, cz: (sz - 1) / 2 });
+    this.cells = new Uint8Array(n[0] * n[1] * n[2]);
     this.names = [];
+    this.at = -1; // the cube each() is looking at, -1 outside it
+    // For each axis: every cube's middle in design units, and the design cell it sits in.
+    this.mid = n.map(m => Float64Array.from({ length: m }, (_, i) => (k === 1 ? i : (i + 0.5) / k - 0.5)));
+    this.cell = this.mid.map(a => Int32Array.from(a, v => Math.round(v)));
   }
   id(name) {
     let k = this.names.indexOf(name);
     if (k < 0) { this.names.push(name); k = this.names.length - 1; }
     return k + 1;
   }
-  inside(x, y, z) { return x >= 0 && y >= 0 && z >= 0 && x < this.sx && y < this.sy && z < this.sz; }
+  inside(x, y, z) { return x >= 0 && y >= 0 && z >= 0 && x < this.dx && y < this.dy && z < this.dz; }
+  // The cubes of design cell (x, y, z): the one each() is at when that is in it, else the first.
+  find(x, y, z) {
+    x = Math.round(x); y = Math.round(y); z = Math.round(z);
+    if (this.at >= 0) {
+      const a = this.at, ax = a % this.sx, ay = Math.floor(a / this.sx) % this.sy, az = Math.floor(a / (this.sx * this.sy));
+      if (this.cell[0][ax] === x && this.cell[1][ay] === y && this.cell[2][az] === z) return a;
+    }
+    const fx = this.cell[0].indexOf(x), fy = this.cell[1].indexOf(y), fz = this.cell[2].indexOf(z);
+    return fx < 0 || fy < 0 || fz < 0 ? -1 : fx + this.sx * (fy + this.sy * fz);
+  }
   get(x, y, z) {
-    if (!this.inside(x, y, z)) return null;
-    const v = this.cells[x + this.sx * (y + this.sy * z)];
+    const i = this.find(x, y, z);
+    const v = i < 0 ? 0 : this.cells[i];
     return v ? this.names[v - 1] : null;
   }
+  // Every cube of design cell (x, y, z) set to `name` (null removes them).
   set(x, y, z, name) {
     x = Math.round(x); y = Math.round(y); z = Math.round(z);
-    if (!this.inside(x, y, z)) return;
-    const i = x + this.sx * (y + this.sy * z);
-    if (!this.cells[i] !== !name) this.depths = null; // a cube added or removed: depths change
-    this.cells[i] = name ? this.id(name) : 0;
-  }
-  // fn(x, y, z, current) returns a colour name to set, null to clear, or undefined to leave.
-  each(fn) {
-    for (let z = 0; z < this.sz; z++) for (let y = 0; y < this.sy; y++) for (let x = 0; x < this.sx; x++) {
-      const r = fn(x, y, z, this.get(x, y, z));
-      if (r !== undefined) this.set(x, y, z, r);
+    const v = name ? this.id(name) : 0;
+    for (let fz = 0; fz < this.sz; fz++) {
+      if (this.cell[2][fz] !== z) continue;
+      for (let fy = 0; fy < this.sy; fy++) {
+        if (this.cell[1][fy] !== y) continue;
+        for (let fx = 0; fx < this.sx; fx++) if (this.cell[0][fx] === x) this.put(fx + this.sx * (fy + this.sy * fz), v);
+      }
     }
+  }
+  put(i, v) {
+    if (!this.cells[i] !== !v) this.depths = null; // a cube added or removed: depths change
+    this.cells[i] = v;
+  }
+  // fn(x, y, z, current) returns a colour name to set, null to clear, or undefined to leave; x, y, z
+  // are the design cell, or, `smooth`, the cube's own middle in design units (then the design cell
+  // follows as fn's last three arguments).
+  // `near`, [x0, x1, y0, y1, z0, z1] in design units, skips the cubes outside it (a shape's own box).
+  each(fn, smooth = false, near = null) {
+    const [mx, my, mz] = this.mid, [cx, cy, cz] = this.cell;
+    const span = (a, lo, hi, m) => { let i = 0, j = m; if (near) { while (i < m && a[i] < lo - 0.5) i++; while (j > i && a[j - 1] > hi + 0.5) j--; } return [i, j]; };
+    const [x0, x1] = span(mx, near?.[0], near?.[1], this.sx), [y0, y1] = span(my, near?.[2], near?.[3], this.sy), [z0, z1] = span(mz, near?.[4], near?.[5], this.sz);
+    for (let z = z0; z < z1; z++) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = x + this.sx * (y + this.sy * z);
+      this.at = i;
+      const v = this.cells[i], cur = v ? this.names[v - 1] : null;
+      const r = smooth ? fn(mx[x], my[y], mz[z], cur, cx[x], cy[y], cz[z]) : fn(cx[x], cy[y], cz[z], cur);
+      if (r !== undefined) this.put(i, r ? this.id(r) : 0);
+    }
+    this.at = -1;
     return this;
   }
+  // True when that cube can be seen from outside (a face on the air).
   skin(x, y, z) {
-    return [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([a, b, c]) => !this.get(x + a, y + b, z + c));
+    return this.fineDepth()[this.find(x, y, z)] === 0;
   }
-  // How many cubes lie between this one and the outside: 0 for a cube with a face on the air (the
-  // underside too: the sculpture floats, as in the game), 1 for one touching only those, and so on
-  // (null where there is no cube). Kept until a cube is added or removed; recolouring keeps it.
-  depth(x, y, z) {
+  // How many cubes lie between this one and the outside, in cubes: 0 for a cube with a face on the
+  // air (the underside too: the sculpture floats, as in the game), 1 for one touching only those, and
+  // so on (-1 where there is no cube). Kept until a cube is added or removed; recolouring keeps it.
+  fineDepth() {
     if (!this.depths) {
-      const { sx, sy, sz } = this;
-      const d = new Int16Array(this.cells.length).fill(-1);
-      const open = (x, y, z) => [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([a, b, c]) => !this.get(x + a, y + b, z + c));
+      const { sx, sy, sz, cells } = this, layer = sx * sy;
+      const d = new Int16Array(cells.length).fill(-1);
+      const nb = i => {
+        const x = i % sx, y = Math.floor(i / sx) % sy, z = Math.floor(i / layer), out = [];
+        out.push(x > 0 ? i - 1 : -1, x < sx - 1 ? i + 1 : -1, y > 0 ? i - sx : -1, y < sy - 1 ? i + sx : -1, z > 0 ? i - layer : -1, z < sz - 1 ? i + layer : -1);
+        return out;
+      };
       let ring = [];
-      this.each((x, y, z, cur) => { if (cur && open(x, y, z)) { d[x + sx * (y + sy * z)] = 0; ring.push([x, y, z]); } });
+      for (let i = 0; i < cells.length; i++) if (cells[i] && nb(i).some(j => j < 0 || !cells[j])) { d[i] = 0; ring.push(i); }
       for (let k = 1; ring.length; k++) {
         const next = [];
-        for (const [x, y, z] of ring) {
-          for (const [a, b, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
-            const X = x + a, Y = y + b, Z = z + c;
-            if (!this.get(X, Y, Z)) continue;
-            const i = X + sx * (Y + sy * Z);
-            if (d[i] < 0) { d[i] = k; next.push([X, Y, Z]); }
-          }
-        }
+        for (const i of ring) for (const j of nb(i)) if (j >= 0 && cells[j] && d[j] < 0) { d[j] = k; next.push(j); }
         ring = next;
       }
       this.depths = d;
     }
-    const v = this.inside(x, y, z) ? this.depths[x + this.sx * (y + this.sy * z)] : -1;
-    return v < 0 ? null : v;
+    return this.depths;
   }
-  fill(test, name) { return this.each((x, y, z) => (test(x, y, z) ? name : undefined)); }
+  // The same in design units: 0 on the outside, then 1 for the first unit of cubes under it, and so on
+  // (null where there is no cube).
+  depth(x, y, z) {
+    const i = this.find(x, y, z);
+    const v = i < 0 ? -1 : this.fineDepth()[i];
+    return v < 0 ? null : Math.ceil(v / this.k);
+  }
+  fill(test, name, smooth = false, near = null) { return this.each((x, y, z, cur, ...c) => (test(x, y, z, ...c) ? name : undefined), smooth, near); }
   // Paints the cubes inside the skin by how deep they sit: depth 1 in names[0], depth 2 in names[1]
   // and so on, the last name for everything deeper (only cubes `test` picks, all by default). The
   // skin keeps its colours, so the sculpture looks the same from outside, and each layer seals in
@@ -106,7 +152,7 @@ class Sculpt {
     });
   }
   // name may be a function of (x, y, z, current) giving the colour.
-  paint(test, name) { return this.each((x, y, z, cur) => (cur && test(x, y, z, cur) ? (typeof name === 'function' ? name(x, y, z, cur) : name) : undefined)); }
+  paint(test, name, smooth = false) { return this.each((x, y, z, cur, ...c) => (cur && test(x, y, z, cur, ...c) ? (typeof name === 'function' ? name(x, y, z, cur) : name) : undefined), smooth); }
   done() {
     // Re-number colours so the palette holds only the ones still used.
     const used = [...new Set(this.cells)].filter(Boolean).sort((a, b) => a - b);
@@ -124,8 +170,8 @@ const hash = (x, y, z) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
-function mushroom() {
-  const s = new Sculpt(11, 10, 11);
+function mushroom(k = 1) {
+  const s = new Sculpt(11, 10, 11, k);
   const { cx, cz } = s;
   s.fill((x, y, z) => y <= 4 && sq(x - cx) + sq(z - cz) <= sq(1.9), 'tan'); // the stem, darker than the white spots
   s.fill((x, y, z) => y >= 4 && sq(x - cx) / sq(5.1) + sq(y - 4) / sq(4.4) + sq(z - cz) / sq(5.1) <= 1, 'red');
@@ -138,8 +184,8 @@ function mushroom() {
   return s.done();
 }
 
-function duck() {
-  const s = new Sculpt(17, 14, 13);
+function duck(k = 1) {
+  const s = new Sculpt(17, 14, 13, k);
   const cz = s.cz;
   s.fill((x, y, z) => y === 0 && sq(x - 8) / sq(8.4) + sq(z - cz) / sq(6.4) <= 1, 'blue');
   s.fill((x, y, z) => y >= 1 && sq(x - 7) / sq(5.6) + sq(y - 4) / sq(3.2) + sq(z - cz) / sq(4.1) <= 1, 'yellow');
@@ -164,8 +210,8 @@ function duck() {
   return s.done();
 }
 
-function cactus() {
-  const s = new Sculpt(13, 21, 13);
+function cactus(k = 1) {
+  const s = new Sculpt(13, 21, 13, k);
   const { cx, cz } = s;
   const r2 = (x, z) => sq(x - cx) + sq(z - cz);
   s.fill((x, y, z) => y <= 5 && r2(x, z) <= sq(3.4 + y * 0.28), 'terracotta');
@@ -185,8 +231,8 @@ function cactus() {
   return s.done();
 }
 
-function rocket() {
-  const s = new Sculpt(13, 25, 13);
+function rocket(k = 1) {
+  const s = new Sculpt(13, 25, 13, k);
   const { cx, cz } = s;
   const r2 = (x, z) => sq(x - cx) + sq(z - cz);
   s.fill((x, y, z) => y <= 1 && r2(x, z) <= sq(y === 0 ? 1.2 : 2.1), 'orange');
@@ -202,8 +248,8 @@ function rocket() {
   return s.done();
 }
 
-function penguin() {
-  const s = new Sculpt(13, 18, 13);
+function penguin(k = 1) {
+  const s = new Sculpt(13, 18, 13, k);
   const { cx, cz } = s;
   s.fill((x, y, z) => y >= 1 && sq(x - cx) / sq(5) + sq(y - 7.5) / sq(7) + sq(z - cz) / sq(4.6) <= 1, 'charcoal');
   s.paint((x, y, z) => z >= cz + 1.5 && sq(x - cx) / sq(3.6) + sq(y - 6) / sq(5.4) <= 1, 'white');
@@ -226,8 +272,8 @@ function penguin() {
   return s.done();
 }
 
-function balloon() {
-  const s = new Sculpt(17, 26, 17);
+function balloon(k = 1) {
+  const s = new Sculpt(17, 26, 17, k);
   const { cx, cz } = s;
   const r2 = (x, z) => sq(x - cx) + sq(z - cz);
   const outer = y => (y >= 16 ? 7.4 * Math.sqrt(Math.max(0, 1 - sq((y - 16) / 8.6))) : 7.4 * Math.pow(Math.max(0, (y - 8) / 8), 0.62));
@@ -255,8 +301,8 @@ function balloon() {
   return s.done();
 }
 
-function lighthouse() {
-  const s = new Sculpt(15, 26, 15);
+function lighthouse(k = 1) {
+  const s = new Sculpt(15, 26, 15, k);
   const { cx, cz } = s;
   const r2 = (x, z) => sq(x - cx) + sq(z - cz);
   s.fill((x, y, z) => y <= 3 && r2(x, z) <= sq(6.6 - y * 0.6 + hash(x, 0, z) * 1.4), 'grey');
@@ -273,8 +319,8 @@ function lighthouse() {
   return s.done();
 }
 
-function robot() {
-  const s = new Sculpt(17, 23, 11);
+function robot(k = 1) {
+  const s = new Sculpt(17, 23, 11, k);
   const box = (x0, x1, y0, y1, z0, z1, c) => s.fill((x, y, z) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1, c);
   box(3, 6, 0, 1, 2, 8, 'charcoal'); box(10, 13, 0, 1, 2, 8, 'charcoal');
   box(4, 6, 2, 5, 3, 7, 'grey'); box(10, 12, 2, 5, 3, 7, 'grey');
@@ -295,8 +341,8 @@ function robot() {
   return s.done();
 }
 
-function planet() {
-  const s = new Sculpt(23, 15, 23);
+function planet(k = 1) {
+  const s = new Sculpt(23, 15, 23, k);
   const c = [11, 7, 11];
   const n = [0.28, 1, 0.12]; const nl = Math.hypot(...n); n.forEach((v, i) => (n[i] = v / nl));
   s.each((x, y, z) => {
@@ -313,8 +359,8 @@ function planet() {
   return s.done();
 }
 
-function castle() {
-  const s = new Sculpt(25, 20, 21);
+function castle(k = 1) {
+  const s = new Sculpt(25, 20, 21, k);
   const box = (x0, x1, y0, y1, z0, z1, c) => s.fill((x, y, z) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1, c);
   s.fill((x, y, z) => y === 0 && sq(x - 12) / sq(12.4) + sq(z - 10) / sq(10.4) <= 1, 'green');
   s.fill((x, y, z) => y === 1 && sq(x - 12) / sq(12.4) + sq(z - 10) / sq(10.4) <= 1 && !(x >= 3 && x <= 21 && z >= 2 && z <= 18), 'blue');
@@ -336,8 +382,8 @@ function castle() {
   return s.done();
 }
 
-function dolls() {
-  const s = new Sculpt(17, 24, 13);
+function dolls(k = 1) {
+  const s = new Sculpt(17, 24, 13, k);
   const { cx, cz } = s;
   const B = 0.9;
   const inside = (x, y, z, k) => {
@@ -367,8 +413,8 @@ function dolls() {
 
 // ---- nine more ----
 
-function cupcake() {
-  const s = new Sculpt(13, 15, 13);
+function cupcake(k = 1) {
+  const s = new Sculpt(13, 15, 13, k);
   const { cx, cz } = s;
   const r2 = (x, z) => sq(x - cx) + sq(z - cz);
   // the paper cup, wider at the top, in stripes
@@ -387,8 +433,8 @@ function cupcake() {
   return s.done();
 }
 
-function burger() {
-  const s = new Sculpt(15, 13, 15);
+function burger(k = 1) {
+  const s = new Sculpt(15, 13, 15, k);
   const { cx, cz } = s;
   const r2 = (x, z) => sq(x - cx) + sq(z - cz);
   const disc = (y0, y1, r, c) => s.fill((x, y, z) => y >= y0 && y <= y1 && r2(x, z) <= sq(r), c);
@@ -403,8 +449,8 @@ function burger() {
   return s.done();
 }
 
-function fish() {
-  const s = new Sculpt(19, 13, 9);
+function fish(k = 1) {
+  const s = new Sculpt(19, 13, 9, k);
   const cy = 6, cz = s.cz;
   s.fill((x, y, z) => sq(x - 11) / sq(6.4) + sq(y - cy) / sq(4.6) + sq(z - cz) / sq(3.4) <= 1, 'orange');
   // A white band and a charcoal band round the body.
@@ -421,8 +467,8 @@ function fish() {
   return s.done();
 }
 
-function gift() {
-  const s = new Sculpt(11, 13, 11);
+function gift(k = 1) {
+  const s = new Sculpt(11, 13, 11, k);
   const { cx, cz } = s;
   s.fill((x, y, z) => y <= 8 && x >= 1 && x <= 9 && z >= 1 && z <= 9, 'blue');
   s.fill((x, y) => y >= 9 && y <= 10, 'teal'); // the lid, a little wider than the box
@@ -437,8 +483,8 @@ function gift() {
   return s.done();
 }
 
-function tree() {
-  const s = new Sculpt(13, 22, 13);
+function tree(k = 1) {
+  const s = new Sculpt(13, 22, 13, k);
   const { cx, cz } = s;
   const r2 = (x, z) => sq(x - cx) + sq(z - cz);
   s.fill((x, y, z) => y <= 2 && r2(x, z) <= sq(1.6), 'brown');
@@ -455,8 +501,8 @@ function tree() {
   return s.done();
 }
 
-function melon() {
-  const s = new Sculpt(11, 11, 11); // a small one: level 17 is a breather between two big ones
+function melon(k = 1) {
+  const s = new Sculpt(11, 11, 11, k); // a small one: level 17 is a breather between two big ones
   const c = 5;
   s.each((x, y, z) => {
     const d = Math.hypot(x - c, y - c, z - c);
@@ -470,8 +516,8 @@ function melon() {
   return s.done();
 }
 
-function snowman() {
-  const s = new Sculpt(13, 23, 13);
+function snowman(k = 1) {
+  const s = new Sculpt(13, 23, 13, k);
   const { cx, cz } = s;
   const r2 = (x, z) => sq(x - cx) + sq(z - cz);
   const ball = (cy, r, c) => s.fill((x, y, z) => r2(x, z) + sq(y - cy) <= sq(r), c);
@@ -489,8 +535,8 @@ function snowman() {
   return s.done();
 }
 
-function house() {
-  const s = new Sculpt(15, 16, 13);
+function house(k = 1) {
+  const s = new Sculpt(15, 16, 13, k);
   const box = (x0, x1, y0, y1, z0, z1, c) => s.fill((x, y, z) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1, c);
   box(0, 14, 0, 0, 0, 12, 'green'); // lawn
   box(2, 12, 1, 8, 2, 10, 'white'); // walls
@@ -503,8 +549,8 @@ function house() {
   return s.done();
 }
 
-function patchwork() {
-  const s = new Sculpt(9, 9, 9);
+function patchwork(k = 1) {
+  const s = new Sculpt(9, 9, 9, k);
   const names = ['red', 'yellow', 'blue', 'green', 'white', 'orange'];
   s.each((x, y, z) => names[(Math.floor(x / 3) + 2 * Math.floor(y / 3) + 3 * Math.floor(z / 3)) % 6]); // 27 blocks of 27 cubes
   s.bands(['charcoal', 'brown', 'grey']); // under the skin: charcoal, brown, a grey middle
@@ -517,31 +563,35 @@ function patchwork() {
 // only at a slant, and parts that stick out, whose undersides show only from below.
 
 // Shapes the sculptures below are built from; each fills the cells whose middle falls inside.
+// The round ones (ball, rod, hoop) test each cube's own middle, so they come out smooth on a bigger
+// sculpture; `keep` is asked about the design cell, like any other test.
 const box = (s, x0, x1, y0, y1, z0, z1, c) => s.fill((x, y, z) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1, c);
 const ball = (s, cx, cy, cz, rx, ry, rz, c, keep = () => true) =>
-  s.fill((x, y, z) => sq(x - cx) / sq(rx) + sq(y - cy) / sq(ry) + sq(z - cz) / sq(rz) <= 1 && keep(x, y, z), c);
-// A rod of radius r from point a to point b, round at both ends.
+  s.fill((x, y, z, X, Y, Z) => sq(x - cx) / sq(rx) + sq(y - cy) / sq(ry) + sq(z - cz) / sq(rz) <= 1 && keep(X, Y, Z), c, true, [cx - rx, cx + rx, cy - ry, cy + ry, cz - rz, cz + rz]);
+// A rod of radius r from point a to point b, round at both ends. On a bigger sculpture a rod keeps
+// at least the thickness of one design unit.
 const rod = (s, a, b, r, c) => {
   const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L2 = sq(d[0]) + sq(d[1]) + sq(d[2]) || 1;
+  const rr = sq(s.k > 1 ? Math.max(r, 0.6) : r);
   s.fill((x, y, z) => {
     const t = Math.max(0, Math.min(1, ((x - a[0]) * d[0] + (y - a[1]) * d[1] + (z - a[2]) * d[2]) / L2));
-    return sq(x - a[0] - t * d[0]) + sq(y - a[1] - t * d[1]) + sq(z - a[2] - t * d[2]) <= sq(r);
-  }, c);
+    return sq(x - a[0] - t * d[0]) + sq(y - a[1] - t * d[1]) + sq(z - a[2] - t * d[2]) <= rr;
+  }, c, true, [0, 1, 2].flatMap(q => [Math.min(a[q], b[q]) - Math.sqrt(rr), Math.max(a[q], b[q]) + Math.sqrt(rr)]));
 };
 // Rods through the points in turn; r may be a function of the rod's number (1, 2, ...).
 const path = (s, pts, r, c) => { for (let k = 1; k < pts.length; k++) rod(s, pts[k - 1], pts[k], typeof r === 'function' ? r(k) : r, c); };
 // A hoop round the axis ('x', 'y' or 'z') through (cx, cy, cz): radius R, its rod radius r.
-const hoop = (s, cx, cy, cz, axis, R, r, c, keep = () => true) => s.fill((x, y, z) => {
+const hoop = (s, cx, cy, cz, axis, R, r, c, keep = () => true) => s.fill((x, y, z, X, Y, Z) => {
   const [u, v, w] = axis === 'y' ? [x - cx, z - cz, y - cy] : axis === 'x' ? [y - cy, z - cz, x - cx] : [x - cx, y - cy, z - cz];
-  return sq(Math.hypot(u, v) - R) + sq(w) <= sq(r) && keep(x, y, z);
-}, c);
+  return sq(Math.hypot(u, v) - R) + sq(w) <= sq(s.k > 1 ? Math.max(r, 0.6) : r) && keep(X, Y, Z);
+}, c, true, [cx - R - 1, cx + R + 1, cy - R - 1, cy + R + 1, cz - R - 1, cz + R + 1]);
 const ring2 = (x, z, cx, cz) => Math.max(Math.abs(x - cx), Math.abs(z - cz)); // square rings round a middle
 
 // A gold birdcage: a thick drum for a floor, twelve bars over a dome, a bird on its perch inside.
 // The drum is teal inside, then blue: the colours of the bird's tail and body, so their crew look
 // ready from the start though most of their cubes are sealed in the drum.
-function birdcage() {
-  const s = new Sculpt(19, 26, 19), C = 9, R = 7.6;
+function birdcage(k = 1) {
+  const s = new Sculpt(19, 26, 19, k), C = 9, R = 7.6;
   s.fill((x, y, z) => y <= 5 && Math.hypot(x - C, z - C) <= R + 0.4, 'brown');
   for (const y0 of [0, 8, 15]) hoop(s, C, y0, C, 'y', R, 0.6, 'yellow');
   for (let k = 0; k < 12; k++) {
@@ -567,8 +617,8 @@ function birdcage() {
 }
 
 // A lantern: glass walls in a dark frame, open panes high up, a candle inside, a roof with eaves.
-function lantern() {
-  const s = new Sculpt(15, 25, 15), lo = 2, hi = 12, M = 7;
+function lantern(k = 1) {
+  const s = new Sculpt(15, 25, 15, k), lo = 2, hi = 12, M = 7;
   box(s, 1, 13, 0, 2, 1, 13, 'brown');
   const wall = (x, z) => x >= lo && x <= hi && z >= lo && z <= hi && (x === lo || x === hi || z === lo || z === hi);
   s.fill((x, y, z) => y >= 3 && y <= 14 && wall(x, z), 'yellow');
@@ -590,8 +640,8 @@ function lantern() {
 // arms and long tentacles hanging below. Inside the bell, lilac (the arms' colour), then teal (the
 // tentacles'), then orange (the stomach's): crew of those colours look ready from the start, but
 // most of their cubes are sealed in the bell.
-function jellyfish() {
-  const s = new Sculpt(19, 20, 19), C = 9;
+function jellyfish(k = 1) {
+  const s = new Sculpt(19, 20, 19, k), C = 9;
   s.fill((x, y, z) => { const d = Math.hypot(x - C, (y - 9) * 1.15, z - C); return y >= 9 && d <= 8.6 && d >= 3.2; }, 'pink');
   s.fill((x, y, z) => y === 8 && Math.abs(Math.hypot(x - C, z - C) - 7) <= 0.9 && Math.floor((Math.atan2(z - C, x - C) + Math.PI) / (Math.PI / 8)) % 2 === 0, 'pink');
   rod(s, [C, 10, C], [C, 12, C], 0.8, 'orange');
@@ -611,8 +661,8 @@ function jellyfish() {
 }
 
 // An airship: a striped envelope with fins, a cabin with windows hanging under it on struts.
-function airship() {
-  const s = new Sculpt(29, 17, 15), Z = 7;
+function airship(k = 1) {
+  const s = new Sculpt(29, 17, 15, k), Z = 7;
   ball(s, 15, 11, Z, 13, 5, 6, 'red');
   s.paint((x, y, z, cur) => cur === 'red' && (x % 4 === 0 || x >= 26), 'white');
   s.fill((x, y, z) => z === Z && x <= 5 && Math.abs(y - 11) <= 5.5 - x * 0.5 && Math.abs(y - 11) >= 1, 'white');
@@ -632,8 +682,8 @@ function airship() {
 // stick far out, a teal bell hanging under each eave's corner. Inside, a charcoal layer (the colour
 // of the spire and the window backs), then teal (the bells' colour), then an orange core: crew of
 // those colours look ready from the start, but most of their cubes are sealed deep.
-function pagoda() {
-  const s = new Sculpt(21, 25, 21), C = 10;
+function pagoda(k = 1) {
+  const s = new Sculpt(21, 25, 21, k), C = 10;
   for (let k = 0; k < 3; k++) {
     const w = 6 - k, y0 = k * 7, e = w + 2;
     s.fill((x, y, z) => y === y0 && ring2(x, z, C, C) <= w, 'brown');
@@ -658,8 +708,8 @@ function pagoda() {
 }
 
 // A teapot: a round body with a white band, a spout, a handle you can see through, a lid and knob.
-function teapot() {
-  const s = new Sculpt(23, 15, 15), cx = 11, cz = 7;
+function teapot(k = 1) {
+  const s = new Sculpt(23, 15, 15, k), cx = 11, cz = 7;
   ball(s, cx, 6, cz, 5.6, 5.5, 5.6, 'blue');
   s.paint((x, y) => y === 6 || y === 7, 'white');
   ball(s, cx, 11, cz, 3.6, 1.6, 3.6, 'blue', (x, y) => y >= 11);
@@ -671,8 +721,8 @@ function teapot() {
 }
 
 // An atom: a nucleus of red and green, caged by three rings, each with its electron.
-function atom() {
-  const s = new Sculpt(23, 23, 23), C = 11;
+function atom(k = 1) {
+  const s = new Sculpt(23, 23, 23, k), C = 11;
   ball(s, C, C, C, 5.2, 5.2, 5.2, 'red');
   s.paint((x, y, z) => hash(x, y, z) < 0.5, 'green');
   hoop(s, C, C, C, 'y', 9, 0.7, 'blue');
@@ -686,8 +736,8 @@ function atom() {
 
 // A treehouse: roots, a trunk through a wide platform, a house with windows round the trunk, a
 // roof, a ladder under the platform, and a crown of leaves.
-function treehouse() {
-  const s = new Sculpt(21, 27, 21), C = 10;
+function treehouse(k = 1) {
+  const s = new Sculpt(21, 27, 21, k), C = 10;
   for (let k = 0; k < 5; k++) {
     const a = (k * 2 * Math.PI) / 5;
     path(s, [[C, 4, C], [C + 3 * Math.cos(a), 1.5, C + 3 * Math.sin(a)], [C + 5 * Math.cos(a), 0, C + 5 * Math.sin(a)]], 0.8, 'brown');
@@ -710,8 +760,8 @@ function treehouse() {
 }
 
 // An hourglass: a frame of plates and posts, the glass as hoops and ribs, the sand running down.
-function hourglass() {
-  const s = new Sculpt(15, 23, 15), C = 7;
+function hourglass(k = 1) {
+  const s = new Sculpt(15, 23, 15, k), C = 7;
   const r = y => 1 + 5.5 * Math.pow(Math.abs(y - 11) / 10, 0.6);
   box(s, 0, 14, 0, 0, 0, 14, 'brown');
   box(s, 0, 14, 22, 22, 0, 14, 'brown');
@@ -725,8 +775,8 @@ function hourglass() {
 }
 
 // An octopus: a round head with big eyes, eight arms curling out and up, suckers under them.
-function octopus() {
-  const s = new Sculpt(23, 17, 23), C = 11;
+function octopus(k = 1) {
+  const s = new Sculpt(23, 17, 23, k), C = 11;
   ball(s, C, 11, C, 5, 5, 5.5, 'purple');
   for (const ex of [C - 2, C + 2]) { ball(s, ex, 11, C + 4.6, 1.3, 1.3, 1, 'white'); s.set(ex, 11, C + 5.6, 'charcoal'); }
   for (let k = 0; k < 8; k++) {
@@ -745,8 +795,8 @@ function octopus() {
 // A windmill: a tower with windows and an open entrance, a cap, and four sails of open lattice.
 // Inside the tower, orange (the sails' cloth), then brown (their frames), then grey and green: crew
 // of the sails' colours look ready from the start, but most of their cubes are sealed in the tower.
-function windmill() {
-  const s = new Sculpt(23, 26, 17), cx = 11, cz = 7, hy = 15;
+function windmill(k = 1) {
+  const s = new Sculpt(23, 26, 17, k), cx = 11, cz = 7, hy = 15;
   s.fill((x, y, z) => y <= 16 && Math.hypot(x - cx, z - cz) <= 5 - y * 0.12, 'white');
   const r0 = y => 5 - y * 0.12;
   s.fill((x, y, z) => [6, 7, 11, 12].includes(y) && Math.abs(x - cx) <= 1 && Math.abs(z - cz) >= r0(y) - 1.6, null); // windows
@@ -773,8 +823,8 @@ function windmill() {
 
 // A space station: a hub, a ring of cabins with windows on four spokes, solar panels on a mast,
 // and a docking pod underneath.
-function station() {
-  const s = new Sculpt(25, 19, 25), C = 12, Y = 9;
+function station(k = 1) {
+  const s = new Sculpt(25, 19, 25, k), C = 12, Y = 9;
   s.fill((x, y, z) => y >= 3 && y <= 15 && Math.hypot(x - C, z - C) <= 3.6, 'grey');
   hoop(s, C, Y, C, 'y', 10, 1.6, 'white');
   s.paint((x, y, z, cur) => cur === 'white' && y === Y && Math.hypot(x - C, z - C) > 10.8 && Math.floor((Math.atan2(z - C, x - C) + Math.PI) / (Math.PI / 12)) % 2 === 0, 'charcoal');
@@ -794,8 +844,8 @@ function station() {
 // periscope, fins at the stern and an orange propeller. Inside the hull, white (the portholes'
 // colour), then orange (the propeller's), then teal: crew of those colours look ready from the
 // start, but most of their cubes are sealed in the hull.
-function submarine() {
-  const s = new Sculpt(29, 16, 13), Z = 6;
+function submarine(k = 1) {
+  const s = new Sculpt(29, 16, 13, k), Z = 6;
   ball(s, 15, 7, Z, 13, 4.6, 5, 'yellow');
   s.paint((x, y, z, cur) => cur === 'yellow' && x % 5 === 0, 'grey');
   box(s, 13, 18, 11, 13, 5, 7, 'grey');
@@ -818,8 +868,8 @@ function submarine() {
 // through, a rim that hides a hollow, an underside only seen from below, a lid and a cage.
 
 // A doughnut: a ring of dough with pink icing on top and sprinkles; the hole shows through.
-function donut() {
-  const s = new Sculpt(15, 7, 15), C = 7, R = 4.3, r = 2.1, Y = 3;
+function donut(k = 1) {
+  const s = new Sculpt(15, 7, 15, k), C = 7, R = 4.3, r = 2.1, Y = 3;
   s.fill((x, y, z) => sq(Math.hypot(x - C, z - C) - R) + sq(y - Y) <= sq(r), 'tan');
   s.paint((x, y, z) => y >= Y + (Math.sin(Math.atan2(z - C, x - C) * 6) > 0.4 ? 0 : 1), 'pink');
   s.speckle((x, y, z, cur) => cur === 'pink' && y >= Y + 1 && s.skin(x, y, z), ['yellow', 'teal', 'white'], 0.35, 3);
@@ -829,8 +879,8 @@ function donut() {
 // A snail: a long green body with eye stalks and a coiled shell on its back. Inside the shell, green
 // (the body's colour), then charcoal (the eyes'): their crew look ready, but most of their cubes are
 // sealed in the shell.
-function snail() {
-  const s = new Sculpt(20, 15, 11), M = 5, SX = 8, SY = 7.5;
+function snail(k = 1) {
+  const s = new Sculpt(20, 15, 11, k), M = 5, SX = 8, SY = 7.5;
   path(s, [[1.5, 1.4, M], [8, 1.5, M], [13, 1.8, M], [15.5, 3.5, M], [16.5, 5.5, M]], 1.6, 'green');
   for (const side of [-1, 1]) {
     rod(s, [16.5, 6, M + side * 0.8], [17.6, 9.6, M + side * 1.9], 0.7, 'green');
@@ -848,8 +898,8 @@ function snail() {
 // A mug of cocoa: a hollow blue mug with a yellow stripe and a handle, cocoa inside with
 // marshmallows on top. The cocoa shows only from above, three cubes deep; under it caramel, yellow
 // like the stripe, and white (the marshmallows' colour) sealed in the mug's thick base.
-function mug() {
-  const s = new Sculpt(17, 12, 13), C = 6, Z = 6, R = 5;
+function mug(k = 1) {
+  const s = new Sculpt(17, 12, 13, k), C = 6, Z = 6, R = 5;
   s.fill((x, y, z) => y <= 10 && Math.hypot(x - C, z - Z) <= R + 0.4, 'blue');
   s.fill((x, y, z) => y >= 2 && Math.hypot(x - C, z - Z) <= R - 1.1, null);
   s.fill((x, y, z) => y >= 2 && y <= 7 && Math.hypot(x - C, z - Z) <= R - 1.1, 'brown');
@@ -866,8 +916,8 @@ function mug() {
 // side the camera starts on) with its red lining toward the gold, a heap of gold inside with gems on
 // it. Inside the walls teal, inside the gold red and green. (With the lid behind, level 7's winning
 // line takes 90 s to fire, far past the 30 s allowed.)
-function chest() {
-  const s = new Sculpt(19, 18, 14), X0 = 2, X1 = 16, Z0 = 2, Z1 = 10;
+function chest(k = 1) {
+  const s = new Sculpt(19, 18, 14, k), X0 = 2, X1 = 16, Z0 = 2, Z1 = 10;
   box(s, X0, X1, 0, 7, Z0, Z1, 'brown');
   box(s, X0 + 2, X1 - 2, 2, 7, Z0 + 2, Z1 - 2, null);
   box(s, X0 + 2, X1 - 2, 2, 6, Z0 + 2, Z1 - 2, 'yellow');
@@ -884,8 +934,8 @@ function chest() {
 // A globe: blue sea and green land with white poles, on a tilted axle in a brass half-ring, on
 // a stand. Inside the sea, green (the land's colour), then yellow (the ring's), then brown (the
 // stand's): their crew look ready, but most of their cubes are sealed in the globe.
-function globe() {
-  const s = new Sculpt(17, 23, 17), C = 8, Y = 13, R = 6.2;
+function globe(k = 1) {
+  const s = new Sculpt(17, 23, 17, k), C = 8, Y = 13, R = 6.2;
   rod(s, [C, Y - R - 1.7, C], [C, Y + R + 1.7, C], 0.55, 'grey');
   ball(s, C, Y, C, R, R, R, 'blue');
   s.paint((x, y, z, cur) => cur === 'blue' && Math.sin(1.3 * x) + Math.sin(1.1 * y + 0.5 * z) + Math.cos(0.9 * z - 0.7 * x) > 0.8, 'green');
@@ -900,8 +950,8 @@ function globe() {
 // A carousel: a teal floor with a white rim, a blue drum in the middle, six yellow poles with
 // white horses on orange saddles, and a striped red and white roof whose underside shows only
 // from below.
-function carousel() {
-  const s = new Sculpt(21, 21, 21), C = 10;
+function carousel(k = 1) {
+  const s = new Sculpt(21, 21, 21, k), C = 10;
   s.fill((x, y, z) => y <= 2 && Math.hypot(x - C, z - C) <= 9.2, 'teal');
   s.paint((x, y, z, cur) => cur === 'teal' && Math.hypot(x - C, z - C) > 8.2, 'white');
   s.fill((x, y, z) => y >= 3 && y <= 13 && Math.hypot(x - C, z - C) <= 2.6, 'blue');
@@ -929,8 +979,8 @@ function carousel() {
 
 // A Ferris wheel: two teal rims joined by white spokes round a grey hub, eight cabins hanging
 // from the rims, on grey A-frame legs. The hub hides white (the spokes' colour), then teal (the rims').
-function ferris() {
-  const s = new Sculpt(25, 25, 11), C = 12, Y = 13, Z = 5, R = 8.6;
+function ferris(k = 1) {
+  const s = new Sculpt(25, 25, 11, k), C = 12, Y = 13, Z = 5, R = 8.6;
   for (const dz of [-2, 2]) {
     hoop(s, C, Y, Z + dz, 'z', R, 0.7, 'teal');
     for (let k = 0; k < 8; k++) { const a = (k * Math.PI) / 4; rod(s, [C, Y, Z + dz], [C + R * Math.cos(a), Y + R * Math.sin(a), Z + dz], 0.45, 'white'); }
@@ -957,8 +1007,8 @@ function ferris() {
 // A beehive: a domed skep of yellow coils with brown bands and a dark entrance, three bees on wires
 // flying round it. Inside the coils, charcoal (the bees' stripes and the entrance), then brown (the
 // bands'), then yellow again: crew of those colours look ready, but most of their cubes are sealed.
-function beehive() {
-  const s = new Sculpt(19, 16, 19), C = 9;
+function beehive(k = 1) {
+  const s = new Sculpt(19, 16, 19, k), C = 9;
   const R = y => 6.1 * Math.sqrt(Math.max(0, 1 - Math.pow((y - 1.5) / 11.5, 2)));
   s.fill((x, y, z) => y <= 12 && Math.hypot(x - C, z - C) <= R(y), 'yellow');
   s.paint((x, y, z) => y % 3 === 2, 'brown');

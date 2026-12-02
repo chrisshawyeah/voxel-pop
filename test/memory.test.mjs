@@ -17,9 +17,13 @@ test('an undo keeps a lean copy of the board, and the board it gives back plays 
     whole.push(R.cloneBoard(a.board));
     assert.ok(a.send(line >= 0 ? line : a.board.columns.findIndex(c => c.length), 5), `send ${k}`);
   }
-  // Each undo copy is a small part of a whole board (the teapot: 508 KB whole).
-  const lean = a.before.map(bytes), full = bytes(whole[0]);
-  for (const b of lean) assert.ok(b < full / 8, `an undo copy of ${b} bytes against ${full} for a whole board`);
+  // Each undo copy keeps none of the sight caches. They are kept per cube and made the first time a
+  // check asks (the power-ups merge, 2dec), so whole[0], copied before any shot, has none yet, and a
+  // whole board is measured with them made (the scaled teapot: 476 KB with them, 223 KB without,
+  // most of that the arrays every copy shares).
+  const lean = a.before.map(bytes), full = bytes(R.warm(R.cloneBoard(whole[0]))), bare = bytes(R.cloneBoard(whole[0], true));
+  assert.ok(bare < full, `a board with no sight caches, ${bare} bytes, against ${full} with them`);
+  for (const b of lean) assert.equal(b, bare, `an undo copy of ${b} bytes against ${bare} for a board with no sight caches`);
   for (let t = 0; t < 60; t++) R.tickGame(a.board);
   while (a.canUndo) {
     a.undo();

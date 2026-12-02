@@ -1,18 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync, cpSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
+import { measureLevel } from './level-measures.mjs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeBoard, cloneBoard, removeCube, deploy, fire, step, settle, launch, target, isJammed, isWon, canFire, canReach, purgeCleared, isExposed, freeSlot, FLIGHT, tickGame, advance, forecast, forecastKey, fates, busy, revealLone, checkOf, pace, Attempt, FAST, TICK_RATE,
   setView, seen, camPos, lookAt, pitchUnits, pitchRad, YAW_STEPS, START_YAW, START_PITCH, PITCH_STEPS, TURN, SEEK, STALL,
-  setAim, aimDistance, AIM_UNIT } from '../js/logic.js';
+  setAim, aimDistance, AIM_UNIT, usePower, canPower, volleyFor, VOLLEY_CUBES, RULES } from '../js/logic.js';
 import { pixels, facePixels } from '../tools/sight.mjs';
 import { checkTraps, findTraps } from '../tools/traps.mjs';
 import { LEVELS, buildLevel, dealLevel, levelPrint, levelShape, rng } from '../js/levels.js';
 import { MODELS } from '../js/models.js';
-import { plan, greedy, greedyCheck, hastyCheck, hastyGreedy, lineHolds, playLine, onClock, earlyParks, forecastFirst, backtrack, forecastCheck, hastyForecastCheck, backtrackCheck, firingTime, curveMisses, GAPS, LAND, GREEDY_PLAYS, PARK_MIN } from '../tools/players.mjs';
+import { plan, greedy, greedyCheck, hastyCheck, hastyGreedy, lineHolds, playLine, onClock, earlyParks, forecastFirst, backtrack, forecastCheck, hastyForecastCheck, backtrackCheck, powerCheck, curveChecks, firingTime, curveMisses, GAPS, LAND, GREEDY_PLAYS, PARK_MIN } from '../tools/players.mjs';
 
 const at = (m, x, y, z) => x + m.sx * (y + m.sy * z);
 const solid = (n, color = 1) => ({ sx: n, sy: n, sz: n, cells: new Uint8Array(n * n * n).fill(color), palette: ['#f00', '#0f0', '#00f'] });
@@ -417,9 +419,12 @@ test('every shot takes a cube that shows on the phone screen at the moment it le
         else if (cols.length && !busy(st)) deploy(st, cols[Math.floor(rand() * cols.length)]);
       }
       const r = tickGame(st);
+      // The shots of one tick leave from the same view, onto the same cubes (a shot's cube goes only
+      // when it lands): one picture serves them all.
+      const screen = r.shots.length ? pixels(st, camPos(st), lookAt(st), 14, 0.66, 780, 1180) : null;
       for (const s of r.shots) {
         shots++;
-        const shown = pixels(st, camPos(st), lookAt(st), 14, 0.66, 780, 1180).get(s.cell) || 0;
+        const shown = screen.get(s.cell) || 0;
         assert.ok(shown > 0, `${LEVELS[n].name}: a shot at tick ${st.tick} took cube ${s.cell}, which does not show on the screen`);
       }
     }
@@ -1263,7 +1268,8 @@ test('a win with every level showing: the next level waits for the page to close
         addEventListener(type, fn, o) { if (type === 'close' && o.once) env.heard.push(fn); },
       };
       const R = { Attempt: class {} }, buildLevel = () => ({}), savedAttempt = () => null, saveAttempt = noop, syncAddress = noop;
-      const lessonBreak = noop, showBoard = noop, lookAtBoard = noop, say = noop;
+      const lessonBreak = noop, showBoard = noop, lookAtBoard = noop, say = noop, showPower = noop;
+      let armed = null; // the power-up's button (win() puts an armed one away)
       const reloadAt = n => { state = 'gone'; env.starts.push([n, 'reload']); return true; };
       // start() from js/main.js; a level it really starts (gen moves on) is noted.
       ${mainPart('start')}
@@ -1636,12 +1642,14 @@ test('the deal picker\'s list mode ends with what it listed, not with "no deal"'
 });
 
 test('the forecast follower wins less without undo than with it, and its undos are counted', () => {
-  const n = LEVELS.findIndex((_, k) => k >= 8 && forecastCheck(buildLevel(k).board).rate < 60);
+  // A late level whose band has the follower lose often (its own test measures it), not built around a
+  // power-up: picked by its band, since measuring the big sculptures here takes many minutes each.
+  const n = LEVELS.findIndex((d, k) => k >= 8 && d.follow[1] <= 60 && !d.needs);
   assert.ok(n >= 0, 'some late level beats the mark follower more often than not');
   const L = buildLevel(n);
   const r = rng(9);
   let lost = 0, rescued = 0;
-  for (let k = 0; k < 30; k++) {
+  for (let k = 0; k < 30 && rescued < 2; k++) {
     const seed = Math.floor(r() * 1e9);
     if (forecastFirst(L.board, rng(seed)).win) continue;
     lost++;
@@ -1654,11 +1662,12 @@ test('the forecast follower wins less without undo than with it, and its undos a
 
 test('the finishes-or-parks forecast says what really happens when that crew member is sent', () => {
   let checked = 0, parks = 0, strands = 0;
-  for (const n of [3, 7, 12, 14, 17, 18, 19]) {
+  // The smaller levels played long, the bigger ones (several shots a tick) for a while.
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 11]) {
     const L = buildLevel(n);
     const st = cloneBoard(L.board);
     const rand = rng(n);
-    for (let t = 0; t < 4000 && !isWon(st) && !isJammed(st); t++) {
+    for (let t = 0; t < (n < 8 ? 4000 : 1500) && !isWon(st) && !isJammed(st); t++) {
       if (t % 7 === 0) {
         st.columns.forEach((c, ci) => {
           if (!c.length) return;
@@ -1705,6 +1714,112 @@ test('the atom: crew the forecast says will park fill its three pads, and undo g
   assert.deepEqual([a.board.tick, a.board.h1, a.board.h2, a.board.columns, a.board.slots], [before.tick, before.h1, before.h2, before.columns, before.slots]);
 });
 
+// ---------- power-ups (js/logic.js usePower) ----------
+// A green cube sealed in by six red, one pad, and a line with green in front of red: sending green
+// parks it on the only pad, and that is out of room. Each power-up gets a player out of it.
+const sealed = (kind, cols = [[crew(0, 1, 1), crew(1, 0, 6)]]) => {
+  const st = makeBoard(covered(2, 1));
+  st.slots = [null];
+  st.columns = cols.map((c, ci) => c.map(s => ({ ...s, home: ci })));
+  st.power = { kind, left: 1 };
+  return st;
+};
+
+test('the extra pad: one more pad for the rest of the level, once, and undo gives it back', () => {
+  const a = new Attempt(sealed('pad'));
+  a.send(0);
+  settle(a.board);
+  assert.equal(isJammed(a.board), true, 'green parks on the only pad');
+  assert.equal(canPower(a.board, 0), false, 'the pad takes no line or pad');
+  assert.ok(a.power(-1));
+  assert.deepEqual([a.board.slots.length, a.board.power.left, isJammed(a.board)], [2, 0, false]);
+  assert.equal(a.power(-1), null, 'used once');
+  a.send(0);
+  settle(a.board);
+  assert.equal(isWon(a.board), true, 'red opens the core and green on its pad finishes it');
+  a.undo(); a.undo();
+  assert.deepEqual([a.board.slots.length, a.board.power.left, a.undos], [1, 1, 2], 'undo takes the use back like a send');
+});
+
+test('a swap brings the crew member behind a line\'s front forward, and shows a "?" that comes to the front', () => {
+  const st = sealed('swap');
+  assert.equal(canPower(st, 1), false, 'no such line');
+  assert.ok(usePower(st, 0));
+  assert.deepEqual(st.columns[0].map(s => s.color), [0, 1], 'red is now in front of green');
+  deploy(st, 0); settle(st); deploy(st, 0); settle(st);
+  assert.equal(isWon(st), true);
+  const hid = sealed('swap', [[crew(0, 1, 1), { ...crew(1, 0, 6), hidden: true }]]);
+  const r = usePower(hid, 0);
+  assert.equal(r.revealed, hid.columns[0][0]);
+  assert.equal(hid.columns[0][0].hidden, false);
+  assert.equal(canPower(sealed('swap', [[crew(0, 1, 1)], [crew(1, 0, 6)]]), 0), false, 'a line of one has nobody to swap with');
+});
+
+test('a lift takes a crew member off its pad back to the front of its line, with the shots it has left', () => {
+  const st = sealed('lift', [[crew(0, 1, 1)], [crew(1, 0, 6)]]);
+  deploy(st, 0); settle(st);
+  assert.equal(isJammed(st), true);
+  const r = usePower(st, 0);
+  assert.deepEqual([r.kind, r.line, st.slots[0], st.columns[0][0].id, st.columns[0][0].count], ['lift', 0, null, 0, 1]);
+  deploy(st, 1); settle(st); deploy(st, 0); settle(st);
+  assert.equal(isWon(st), true);
+});
+
+test('a power-up used is kept with the attempt: a save plays it again, and a broken one is turned down', () => {
+  const start = sealed('pad');
+  const a = new Attempt(cloneBoard(start));
+  a.send(0); advance(a.board, 40); a.power(-1); advance(a.board, 45); a.send(0); advance(a.board, 300);
+  const save = a.save();
+  assert.deepEqual(save.sends[1], [-1, 40, -1]);
+  const b = Attempt.restore(start, save);
+  assert.ok(b);
+  assert.deepEqual(checkOf(b.board), checkOf(a.board));
+  assert.equal(isWon(b.board), true);
+  for (const bad of [[-1, 40], [-1, 40, 3], [-1, 40, -1, 0], [-2, 40]]) {
+    const broken = { ...save, sends: [save.sends[0], bad, save.sends[2]] };
+    assert.equal(Attempt.restore(start, broken), null, JSON.stringify(bad));
+  }
+});
+
+test('the follower who uses its power-up gets out of a jam the one who never uses it loses', () => {
+  for (const kind of ['pad', 'swap']) {
+    assert.equal(forecastFirst(sealed(kind), rng(1)).win, false, `${kind}: never using it`);
+    const r = forecastFirst(sealed(kind), rng(1), LAND, true);
+    assert.deepEqual([r.win, r.used], [true, true], `${kind}: using it`);
+  }
+  // A lift puts green back in front of red; with nothing else to send, it parks again.
+  assert.equal(forecastFirst(sealed('lift'), rng(1), LAND, true).win, false);
+  assert.equal(backtrack(sealed('pad'), rng(1)).win, false, 'no undo gets out of a one-line jam');
+  assert.equal(backtrack(sealed('pad'), rng(1), 50, LAND, true).win, true);
+  // The planning player: no win without the power-up, one with it, written into its line.
+  assert.equal(plan(sealed('pad')).win, false);
+  const p = plan(sealed('pad'), { power: true });
+  assert.equal(p.win, true);
+  assert.ok(p.line.some(x => typeof x === 'object' && x.power === -1), JSON.stringify(p.line));
+  for (const gap of GAPS) assert.equal(playLine(sealed('pad'), p.line, gap), true, `the line with its power-up holds at ${gap} ms`);
+});
+
+test('a bigger sculpture fires more shots a tick, one cube each, so it plays in about the same time', () => {
+  assert.deepEqual([volleyFor(364), volleyFor(VOLLEY_CUBES * 1.4), volleyFor(VOLLEY_CUBES * 10)], [1, 1, 10]);
+  const st = makeBoard(solid(14));
+  assert.equal(st.volley, volleyFor(14 ** 3));
+  st.slots = [null]; st.columns = [[crew(0, 0, 50)]];
+  deploy(st, 0);
+  const r = step(st);
+  assert.equal(r.shots.length, st.volley, 'one shot per volley');
+  assert.equal(new Set(r.shots.map(s => s.cell)).size, st.volley, 'each at its own cube');
+  assert.ok(RULES >= 11);
+});
+
+test('a sculpture at scale 1 is cube for cube what it was, and a bigger one keeps its colours and grows its cubes', () => {
+  for (const name of ['atom', 'pagoda', 'donut']) {
+    const a = MODELS[name](), b = MODELS[name](2);
+    assert.deepEqual(b.names, a.names, name);
+    const n = m => m.cells.reduce((k, v) => k + (v ? 1 : 0), 0);
+    assert.ok(n(b) > 6 * n(a) && n(b) < 10 * n(a), `${name}: ${n(a)} cubes, then ${n(b)}`);
+  }
+});
+
 test('playLine sends a line with the sends overlapping in time, and says when it loses', () => {
   // A green cube sealed in by six red. Red first wins whatever the gap between sends; green first
   // on a board with one pad parks green on it, and that is out of room.
@@ -1717,47 +1832,62 @@ test('playLine sends a line with the sends overlapping in time, and says when it
 });
 
 const measured = []; // per level: the forecast follower's rate and the backtracking player's median undos
+// The levels are measured side by side, a worker thread each (test/level-measures.mjs), as many at
+// once as the machine has cores less one (LEVEL_WORKERS sets it): only the levels whose tests this run
+// will run (--test-name-pattern and --test-skip-pattern, as node --test passes them on).
+const levelName = (n, def) => `level ${n + 1} (${def.name}) is dealt as stored and the planning player wins it`;
+const flags = name => process.execArgv.filter(a => a.startsWith(`--${name}=`)).map(a => { const v = a.slice(name.length + 3); const m = /^\/(.*)\/([a-z]*)$/.exec(v); return m ? new RegExp(m[1], m[2]) : new RegExp(v); });
+const wanted = n => { const name = levelName(n, LEVELS[n]), only = flags('test-name-pattern'), skip = flags('test-skip-pattern'); return (!only.length || only.some(r => r.test(name))) && !skip.some(r => r.test(name)); };
+let pool = null;
+function measures(n) {
+  if (!pool) {
+    pool = new Map();
+    const queue = LEVELS.map((_, k) => k).filter(wanted).sort((a, b) => b - a); // the biggest first
+    const width = Math.max(1, Number(process.env.LEVEL_WORKERS) || availableParallelism() - 1);
+    const go = () => {
+      const k = queue.shift();
+      if (k === undefined) return;
+      const w = new Worker(new URL('./level-worker.mjs', import.meta.url), { workerData: k });
+      w.once('message', m => { pool.get(k).resolve(m); w.terminate(); go(); });
+      w.once('error', e => { pool.get(k).reject(e); go(); });
+    };
+    for (const k of queue) { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); pool.set(k, { promise, resolve, reject }); }
+    for (let i = 0; i < width; i++) go();
+  }
+  if (!pool.has(n)) pool.set(n, { promise: Promise.resolve(measureLevel(n)) });
+  return pool.get(n).promise;
+}
 for (let n = 0; n < LEVELS.length; n++) {
   const def = LEVELS[n];
-  test(`level ${n + 1} (${def.name}) is dealt as stored and the planning player wins it`, () => {
-    const L = buildLevel(n);
-    const counts = new Array(L.model.palette.length).fill(0);
-    for (const col of L.board.columns) for (const s of col) counts[s.color] += s.count;
-    assert.deepEqual([...counts], [...L.board.remaining], 'crew shots match cubes per colour');
-    assert.equal(L.board.slots.length, def.pads, 'pads as the level asks');
-    assert.ok(L.shooters <= 30, `${L.shooters} sends; at most 30`);
+  test(levelName(n, def), async () => {
+    const m = await measures(n);
+    assert.deepEqual(m.counts, m.remaining, 'crew shots match cubes per colour');
+    assert.equal(m.pads, def.pads, 'pads as the level asks');
+    assert.ok(m.shooters <= 30, `${m.shooters} sends; at most 30`);
     let hidden = 0;
-    for (const col of L.board.columns) {
-      assert.equal(col[0]?.hidden, false, 'the front of a line is never hidden');
-      col.forEach((s, k) => { if (s.hidden) { hidden++; assert.equal(col[k - 1].hidden, false, 'never two "?" in a row'); } });
+    for (const col of m.lines) {
+      assert.equal(col[0]?.startsWith('?'), false, 'the front of a line is never hidden');
+      col.forEach((s, k) => { if (s.startsWith('?')) { hidden++; assert.equal(col[k - 1].startsWith('?'), false, 'never two "?" in a row'); } });
     }
-    assert.equal(L.hidden, def.hidden || 0, 'hidden crew as the level asks');
-    assert.ok(hidden === L.hidden || hidden === 0, 'all "?" on screen, or none when they are all the same crew');
-    if (hidden) assert.ok(new Set(L.board.columns.flat().filter(s => s.hidden).map(s => `${s.color}:${s.count}`)).size > 1, 'a "?" is a guess between at least two crew');
+    assert.equal(m.hidden, def.hidden || 0, 'hidden crew as the level asks');
+    assert.ok(hidden === m.hidden || hidden === 0, 'all "?" on screen, or none when they are all the same crew');
+    if (hidden) assert.ok(new Set(m.lines.flat().filter(s => s.startsWith('?'))).size > 1, 'a "?" is a guess between at least two crew');
     const park = def.opening === 'park';
-    if (park) assert.ok(L.shooters >= 8 && L.shooters <= 12, `a parking opening is short: ${L.shooters} crew, 8 to 12`);
-    if (park) { const e = earlyParks(L.board); assert.ok(e >= PARK_MIN, `a parking opening: only ${e}% of greedy plays park someone in their first three sends`); }
-    const p = plan(L.board, { holds: line => lineHolds(L.board, line) });
-    assert.equal(p.win, true, `the planning player ${p.win === null ? 'gave up' : 'lost'} after ${p.boards} boards`);
+    if (park) assert.ok(m.shooters >= 8 && m.shooters <= 12, `a parking opening is short: ${m.shooters} crew, 8 to 12`);
+    if (park) assert.ok(m.park >= PARK_MIN, `a parking opening: only ${m.park}% of greedy plays park someone in their first three sends`);
+    assert.equal(m.win, true, `the planning player ${m.win === null ? 'gave up' : 'lost'} after ${m.boards} boards`);
     // Its line, played with the game's own ticks, wins: waiting for the pads to stop before each
     // send, and with the sends 0, 150, 300 and 600 ms apart while shots are still in the air.
-    const st = cloneBoard(L.board);
-    for (const ci of p.line) { settle(st); assert.ok(deploy(st, ci), 'the line sends into a free pad'); }
-    settle(st);
-    assert.equal(isWon(st), true);
-    for (const gap of GAPS) assert.equal(playLine(L.board, p.line, gap), true, `the winning line loses with sends ${Math.round(gap * 1000 / 30)} ms apart`);
-    assert.equal(p.holds, true);
-    const fire = firingTime(L.board, p.line);
-    assert.ok(fire <= 30, `the winning line takes ${fire.toFixed(1)} s to fire, more than 30`);
-    const rate = greedyCheck(L.board);
-    const hasty = hastyCheck(L.board);
-    // The hasty follower is only printed, never checked, and on the big boards it is by far the slowest
-    // measure (most of an hour for the treasure chest): measured with HASTY_FOLLOWER=1.
-    const fc = forecastCheck(L.board), back = backtrackCheck(L.board);
-    const fch = process.env.HASTY_FOLLOWER ? hastyForecastCheck(L.board) : { rate: '-' };
+    assert.ok(m.sendsFit, 'the line sends into a free pad');
+    assert.equal(m.waitWins, true);
+    GAPS.forEach((gap, k) => assert.equal(m.gaps[k], true, `the winning line loses with sends ${gap} ms apart`));
+    assert.equal(m.holds, true);
+    assert.ok(m.fire <= 30, `the winning line takes ${m.fire.toFixed(1)} s to fire, more than 30`);
+    const { greedy: rate, hasty, fc, back, bare, used, fch } = m;
     measured[n] = { fc: fc.rate, undos: back.undos };
     const [lo, hi] = def.greedy;
-    console.log(`  L${n + 1} ${def.name}: ${L.board.total} cubes, ${L.shooters} crew, ${def.pads} pads, ${hidden} "?", plan wins in ${p.boards} boards, fires in ${fire.toFixed(1)} s; of ${GREEDY_PLAYS}: greedy ${rate}% (band ${lo}-${hi}%) hasty ${hasty}%; forecast follower ${fc.rate}% (band ${def.follow.join('-')}%, ${fc.sends} sends), hasty ${fch.rate}%; with undo ${back.rate}%, median ${back.undos ?? '-'} undos (at most ${def.undos}), ${back.sends} sends`);
+    console.log(`  L${n + 1} ${def.name}: ${m.total} cubes (${m.volley} a tick), ${m.shooters} crew, ${def.pads} pads, ${hidden} "?", ${def.power}${def.needs ? ' needed' : ''}, plan wins in ${m.boards} boards, fires in ${m.fire.toFixed(1)} s; of ${GREEDY_PLAYS}: greedy ${rate}% (band ${lo}-${hi}%) hasty ${hasty}%; forecast follower ${fc.rate}% (band ${def.follow.join('-')}%, ${fc.sends} sends), never using the power-up ${bare.rate}%, using it ${used.rate}%, hasty ${fch.rate}%; with undo ${back.rate}%, median ${back.undos ?? '-'} undos (at most ${def.undos}), ${back.sends} sends`);
+    if (def.needs) assert.ok(bare.rate >= def.bare[0] && bare.rate <= def.bare[1], `without its power-up the forecast follower wins ${bare.rate}%, outside ${def.bare.join('-')}%`);
     assert.ok(rate >= lo && rate <= hi, `greedy wins ${rate}%, outside ${lo}-${hi}%`);
     if (n >= 3) assert.ok(rate < 100, 'after level 3 a greedy player must lose sometimes');
     // Rushing never wins much more often than waiting, and from level 2 on it loses sometimes.
