@@ -359,7 +359,7 @@ function usePowerNow(arg) {
     const now = [...($('queues').children[r.line]?.querySelectorAll('.crew') || [])].slice(0, 2);
     if (!calm() && was.length === 2 && now.length === 2) { arc(now[0], was[1], -34); arc(now[1], was[0], 16); }
     const f = $('queues').children[r.line]?.querySelector('.front')?.getBoundingClientRect(), b = $('power').getBoundingClientRect();
-    if (f) fx.comet(b.left + b.width / 2, b.top + b.height / 2, f.left + f.width / 2, f.top + f.height / 2, '#ffc531', 0.4, () => fx.spark(f.left + f.width / 2, f.top + f.height / 2, '#ffc531', 8, { speed: 220, up: 60, life: 0.5, size: 5, star: true }));
+    if (f) fx.comet(b.left + b.width / 2, b.top + b.height / 2, f.left + f.width / 2, f.top - 6, '#ffc531', 0.4, () => fx.spark(f.left + f.width / 2, f.top - 6, '#ffc531', 5, { speed: 220, up: 90, life: 0.45, size: 5, star: true }));
 
     if (r.revealed) sound.reveal();
     announce(`Line ${r.line + 1}: ${crewName(st.columns[r.line][0])} now in front`);
@@ -388,7 +388,7 @@ function powerBurst() {
   if (!(r.width > 0)) return;
   if (!calm()) b.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25, 0.8)', offset: 0.25 }, { transform: 'scale(0.9, 1.12)', offset: 0.55 }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
   fx.ring(r.left + r.width / 2, r.top + r.height / 2, '#ffc531', Math.max(r.width, r.height) / 2 + 4, Math.max(r.width, r.height) / 2 + 34, 0.35, 4, 8);
-  fx.spark(r.left + r.width / 2, r.top + r.height / 2, '#ffc531', 12, { speed: 320, up: 40, life: 0.65, size: 6, star: true });
+  fx.spark(r.left + r.width / 2, r.top + r.height / 2, '#ffc531', 7, { speed: 420, up: 40, life: 0.5, size: 6, star: true });
   juice.shake(3, 200);
 }
 
@@ -903,8 +903,10 @@ function sendDust(from, slot) {
   setTimeout(() => {
     if (g !== gen) return;
     const r = pad.getBoundingClientRect();
-    fx.ring(r.left + r.width / 2, r.bottom - 6, c, 8, 38, 0.32, 5);
-    fx.spark(r.left + r.width / 2, r.bottom - 6, c, 5, { speed: 170, up: 50, life: 0.35, size: 4 });
+    for (const [x, side] of [[r.left + 4, -1], [r.right - 4, 1]]) {
+      fx.spark(x, r.bottom - 3, '#ffffff', 3, { speed: 70, up: 20, life: 0.4, size: 5, fall: 0 });
+      fx.spark(x + side * 6, r.bottom - 3, c, 2, { speed: 120, up: 40, life: 0.35, size: 3.5 });
+    }
   }, 140);
 }
 
@@ -1002,7 +1004,7 @@ function leave(slot) {
   const x = r.left + r.width / 2, y = r.top + r.height / 2;
   fx.poof(x, y, color);
   const full = fullOf.get(el.dataset.id) ?? fullOf.get(Number(el.dataset.id));
-  if (full) fx.float(`+${full}`, x, r.top - 22, color, combo >= 2 ? 26 : 22);
+  if (full) fx.float(`+${full}`, x, r.top - 34, color, combo >= 2 ? 26 : 22);
   // Its cubes fly up to the progress bar as a sparkle, and the bar bumps as it arrives.
   const bar = $('progress').getBoundingClientRect();
   if (bar.width > 0) fx.comet(x, r.top, bar.left + bar.width * (st.cleared / Math.max(1, st.total)), bar.top + bar.height / 2, color, 0.5, bump); else bump();
@@ -1221,7 +1223,7 @@ function sayWon(text, stars, newBest) {
   b.classList.add('win');
   b.hidden = false;
   $('rays').hidden = false; // a slow burst of light turning behind the card (css/game.css .rays)
-  juice.count(b.querySelector('.t1 b'), cubes, 800, 1000); // as its tile lands (css/game.css .tile)
+  juice.count(b.querySelector('.t1 b'), cubes, 800, 750); // as its tile lands (css/game.css .tile)
   for (let k = 0; k < stars; k++) sound.star(k);
   // Sparkles off each lit star as it lands (css/game.css: they pop in 0.25 s apart).
   const g = gen;

@@ -12,7 +12,7 @@ const WHOLE = 48;     // shots drawn whole (ink edge, tail, shine); past that, a
 const MAX_RINGS = 80;
 const MAX_SPARKS = 240;
 const MAX_STARS = 36;   // the stars where shots land
-const STARS_A_FRAME = 3; // ... at most this many new ones a frame (a big sculpture lands 60 a tick)
+const STARS_A_FRAME = 2; // ... at most this many new ones a frame (a big sculpture lands 60 a tick)
 const MAX_FLOATS = 10;
 const MAX_CONFETTI = 360;
 const MAX_COMETS = 8;
@@ -55,8 +55,7 @@ export class Fx {
     const key = Math.round(x), now = performance.now();
     if (!(this.flashAt.get(key) > now - 90)) {
       this.flashAt.set(key, now);
-      this.ring(x, y - 4, color, 3, 12, 0.12, 2.5);
-      this.spark(x, y - 4, color, 2, { speed: 140, up: 160, life: 0.3, size: 3 });
+      this.spark(x, y - 6, color, 2, { speed: 140, up: 160, life: 0.28, size: 3 });
     }
   }
 
@@ -93,7 +92,7 @@ export class Fx {
     if (this.starsNow >= STARS_A_FRAME) return;
     this.starsNow++;
     if (this.stars.length >= MAX_STARS) this.stars.shift();
-    this.stars.push({ x, y, color, life: 0.16, max: 0.16, rot: Math.random() * Math.PI, size: 10 + Math.random() * 4 });
+    this.stars.push({ x, y, color, life: 0.14, max: 0.14, rot: Math.random() * Math.PI, size: 9 + Math.random() * 3 });
     this.spark(x, y, color, 2, { speed: 200, up: 80, life: 0.3, size: 3.5 });
   }
 
@@ -183,13 +182,13 @@ export class Fx {
       // Along a bow to one side of the straight line, faster in the middle.
       const nx = -(c.y1 - c.y0), ny = c.x1 - c.x0, d = Math.hypot(nx, ny) || 1, b = Math.sin(Math.PI * t) * c.bow;
       const x = c.x0 + (c.x1 - c.x0) * t + (nx / d) * b, y = c.y0 + (c.y1 - c.y0) * t + (ny / d) * b;
-      if (Math.random() < 0.6) this.spark(x, y, c.color, 1, { speed: 40, life: 0.3, size: 3, fall: 120 });
+      if (Math.random() < 0.35) this.spark(x, y, c.color, 1, { speed: 30, life: 0.22, size: 2.5, fall: 60 });
       g.save();
       g.translate(x, y); g.rotate(e * 8);
       g.globalAlpha = 1;
-      starPath(g, 4, 11, 3.5);
+      starPath(g, 4, 16, 5);
       g.fillStyle = c.color; g.fill();
-      g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+      g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
       g.restore();
     }
   }

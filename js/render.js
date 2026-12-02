@@ -338,7 +338,7 @@ export class Stage {
     this.pops.push({ id, t: 0 });
     const color = this.colors[this.model.cells[i] - 1];
     const p = this.world(i, new THREE.Vector3());
-    const n = Math.min(this.chipsLeft, calm() ? 4 : Math.max(1, Math.min(CHIPS, Math.round(CHIPS_A_FRAME / together))));
+    const n = Math.min(this.chipsLeft, calm() ? 4 : Math.max(1, Math.min(CHIPS, Math.round(CHIPS_A_FRAME / together / Math.sqrt(this.big)))));
     if (n > 0) { this.burst(p, color, n); this.chipsLeft -= n; }
     if (this.puffsLeft > 0) { this.puffsLeft--; this.puff(p, color); }
     if (!calm() && this.wob > -0.03) this.wobV = Math.max(-1.2, this.wobV - 0.35); // a hit gives a little, never much
