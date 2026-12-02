@@ -171,6 +171,10 @@ if (cmd === 'check') {
   // --power=pad and --pads=4 try a level with another power-up or another number of pads (printed
   // with the result, for tools/apply-tune.mjs to write in).
   const over = level >= 0 ? { ...(opt('power', null) && { power: opt('power') }), ...(opt('pads', null) && { pads: Number(opt('pads')) }) } : {};
+  // --without=unaided tunes a level as if it had no `unaided` band (printed as `without`), for a level
+  // whose other bands should be met while that one is still out of reach: the level tests still check it.
+  const without = opt('without', '').split(',').filter(Boolean);
+  for (const k of without) over[k] = undefined;
   const def = level >= 0 ? { ...LEVELS[level], ...over } : {
     name: arg, model: sculptureNamed(arg), cols: Number(opt('cols', 3)), pads: Number(opt('pads', 3)),
     crew: opt('crew', '60,100').split(',').map(Number), hidden: Number(opt('hidden', 0)),
@@ -352,7 +356,7 @@ if (cmd === 'check') {
       ...people.text,
     ].filter(Boolean);
     return { misses, strandList, out: { done: !misses.length, ...misses.length && { misses }, moments: best.moments, traps: best.traps, solution: best.line, lines: linesOf(st, names), pads: def.pads, power: def.power, crew: st.columns.flat().length, holds, fire,
-      greedy, hasty, follow: fc.rate, undos: back.undos, backRate: back.rate, ...(def.needs && { bare }), strands, tries: hu.tries, first: hu.first, within3: hu.within[3], unaided: hn.rate } };
+      greedy, hasty, follow: fc.rate, undos: back.undos, backRate: back.rate, ...(def.needs && { bare }), strands, tries: hu.tries, first: hu.first, within3: hu.within[3], unaided: hn.rate, ...(without.length && { without }) } };
   };
   let result = null;
   // How far a board the full measures refused is from done: its strands first, then its other misses.
