@@ -249,6 +249,10 @@ export class Stage {
     return n;
   }
 
+  // The effects alive in the 3D scene now (window.crumble.effects in js/main.js): chips that may be
+  // flying, cubes popping and glowing, puffs showing. Each is capped by its pool or by the rules.
+  get effects() { return { chips: this.chipSpan, pops: this.pops.length, glows: this.flashes.size, puffs: this.puffs.filter(p => p.visible).length }; }
+
   clearChips() {
     for (let k = 0; k < CHIP_POOL; k++) {
       if (this.chipState[k].life <= 0) continue;

@@ -72,7 +72,7 @@ if (Number.isNaN(current)) current = 0;
 // (onSend()), so no cube goes before it can be seen.
 let stage = {
   shown: 0, load(...a) { this.loaded = a; }, setView(...v) { this.view = v; },
-  update() {}, resize() {}, measure() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {},
+  update() {}, resize() {}, measure() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {}, kick() {}, effects: {},
   // The lens: no finger aims and no lens shows until the sculpture is drawn.
   aimOf: () => null, lensAt() {}, setAims() {}, hideLens() {}, lens: null, aimRings: [],
 };
@@ -1117,7 +1117,7 @@ function jam() {
   // dizzily while the message bounces in (css/game.css .pad.stuck, .banner.jam).
   $('banner').classList.add('jam');
   juice.shake(6, 360);
-  stage.kick?.(2.2);
+  stage.kick(2.2);
   if (!calm()) $('pads').animate([{ transform: 'none' }, { transform: 'translateY(6px) scale(1.02, 0.96)', offset: 0.25 }, { transform: 'translateY(-3px)', offset: 0.6 }, { transform: 'none' }], { duration: 320, easing: 'ease-out' });
 }
 
@@ -1522,7 +1522,7 @@ window.crumble = {
   get clean() { return !!(cleanMask & bit(current)); }, get stars() { return bestStars[current]; }, get speed() { return speed; },
   get drawn() { return { shots: fx.shots.length, cubes: stage.shown }; },
   // The effects alive now, every one of them capped (js/fx.js, js/render.js), for the checks.
-  get effects() { return { ...fx.counts, chips: stage.chipSpan || 0, pops: stage.pops?.length || 0, glows: stage.flashes?.size || 0, puffs: stage.puffs?.filter(p => p.visible).length || 0 }; },
+  get effects() { return { ...fx.counts, ...stage.effects }; },
   get view() { return { yaw: st.yaw, pitch: st.pitch, spin: st.spin, hand: look.hand, shown: [look.yaw, look.pitch] }; },
   // Where a finger aims (the rules' st.aimAt), the lens on screen, the cubes the crew would hit with
   // where each shows on the page, and how many rings the lens draws.
