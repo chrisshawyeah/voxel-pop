@@ -26,7 +26,7 @@ export class Fx {
     this.canvas = canvas;
     this.g = canvas.getContext('2d');
     this.shots = [];
-    this.rings = [];   // muzzle flashes and puffs: expanding rings that fade
+    this.rings = [];   // puffs and bursts: expanding rings that fade
     this.flashAt = new Map(); // when each pad (by its x) last flashed
     this.confetti = [];
     this.sparks = [];  // small dots and four-point sparkles thrown out, falling or floating
@@ -51,8 +51,8 @@ export class Fx {
   // (js/main.js pops the cube then). near() runs once, when it is NEAR of the way there.
   shoot(x, y, color, target, progress, near) {
     this.shots.push({ x0: x, y0: y, color, target, progress, near, bend: (Math.random() - 0.5) * 90, trail: [], px: x, py: y });
-    // A flash at the pad, at most one every 90 ms there (a pad can fire every tick): a ring, and a
-    // spark or two thrown up.
+    // A flash at the pad, at most one every 90 ms there (a pad can fire every tick): a spark or two
+    // thrown up. No ring: it was drawn over the crew member's number.
     const key = Math.round(x), now = performance.now();
     if (!(this.flashAt.get(key) > now - 90)) {
       this.flashAt.set(key, now);

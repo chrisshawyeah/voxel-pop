@@ -503,7 +503,7 @@ export class Stage {
       const e = Math.max(0, 1 - r.life / 0.75);
       const s = rad * (0.35 + easeOutCubic(e) * 0.65); // out to the sculpture's reach, never past the stage's edges
       r.scale.set(s, s, 1);
-      r.material.opacity = 0.9 * (1 - e);
+      r.material.opacity = r.life > 0.75 ? 0 : 0.9 * (1 - e); // a finale ring waiting its turn (finale()) is not seen yet
     }
     // Hundreds of cubes popping and glowing at once (the atom at 3x): one upload of the whole buffer
     // costs the graphics card less than hundreds of small ones, each a call of its own.

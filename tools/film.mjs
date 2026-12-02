@@ -95,13 +95,14 @@ try {
     const step = n => page.evaluate(n => { for (let k = 0; k < n; k++) window.__frame(); }, n);
     const rect = sel => page.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }, sel);
     const full = { x: 0, y: 0, width: 390, height: 844 };
-    // `frames` frames, a picture every `every`, of `clip`.
+    // `frames` frames, a picture every `every`, of `clip`, each taken once its frame is drawn (the
+    // stage and the effects draw only in a frame: a picture first would show the last one before).
     const film = async (frames, every, clip, stop = null) => {
       for (let k = 0; k < frames; k++) {
-        if (stop && await page.evaluate(stop)) break;
+        await step(1);
+        if (stop && await page.evaluate(stop)) break; // after the frame that got there: no picture of it
         await page.evaluate(() => window.__hold());
         if (k % every === 0) await page.screenshot({ path: join(dir, `${String(shot++).padStart(4, '0')}.png`), clip, timeout: 180000 });
-        await step(1);
       }
     };
     const until = async (test, most, arg) => {
@@ -147,7 +148,7 @@ try {
         await step(10);
       }
       await fill();
-      await film(60, 3, full);
+      await film(600, 3, full, () => window.crumble.state !== 'play'); // the last cubes popping, filmed up to the win
       await until(() => window.crumble.state !== 'play', 600);
       await film(150, 3, full, () => window.crumble.state === 'play'); // the win's card, not the next level (NEXT_AFTER)
     } else if (scene === 'jam') {

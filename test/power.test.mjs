@@ -44,11 +44,14 @@ function page(att, look, state) {
     const boardChanged = () => {}, saveAttempt = () => {}, renderPads = () => {}, renderPad = () => {}, renderQueues = () => {};
     const showReach = () => {}, teach = () => {}, announce = () => {}, crewName = () => '', flyFrom = () => {}, arc = () => {};
     let armed = null;
+    const document = { activeElement: null }, countHint = () => {}, learn = () => {}, LESSON_MS = 2500, PARK = 2;
     ${mainPart('powerRescues')}
+    ${mainPart('stuck')}
     ${mainPart('showPower')}
     ${mainPart('onPower')}
     ${mainPart('usePowerNow')}
-    return { onPower, usePowerNow, get armed() { return armed; }, get state() { return state; }, setState(s) { state = s; } };
+    ${mainPart('onSend').replace(/\n  if \(state !== 'play'[\s\S]*\n}\n$/, '\n}\n')}
+    return { onPower, usePowerNow, onSend, showPower, get armed() { return armed; }, get state() { return state; }, setState(s) { state = s; } };
   `);
   return Object.assign(make(R, V, att, look, env, $), { env, $ });
 }
@@ -143,4 +146,49 @@ test('another power-up keeps a level\'s shape, so its stars stay, and changes it
     assert.equal(levelShape(n), shape, 'the same shape');
     assert.notEqual(levelPrint(n), print, 'another print');
   } finally { LEVELS[n] = def; }
+});
+
+test('a board already out of room in the rules, before its message shows, takes no swap, armed or not', () => {
+  // Every pad holds a crew member with nothing to hit and nothing is in the air: the rules are out
+  // of room at once, while the game waits a moment (jamClock) before it says so. A swap then frees
+  // no pad: it is not armed, and one armed before is not spent.
+  const n = 3, cells = new Uint8Array(n * n * n).fill(1);
+  cells[13] = 2; // a blue cube sealed in a red block: the blue crew on the pads can hit nothing
+  const st = R.makeBoard({ sx: n, sy: n, sz: n, cells, palette: ['#f00', '#00f'] });
+  const crew = (id, color, count) => ({ id, color, count, hidden: false, home: 0, land: 0 });
+  st.slots = [crew(1, 1, 1), crew(2, 1, 1)];
+  st.columns = [[crew(3, 0, 13), crew(4, 0, 13)]];
+  st.power = { kind: 'swap', left: 1 };
+  assert.ok(R.isJammed(st), 'out of room in the rules');
+  const att = new R.Attempt(st);
+  let p = page(att, V.newLook(), 'play');
+  p.onPower();
+  assert.equal(p.armed, null, 'not armed');
+  p = page(att, V.newLook(), 'play');
+  st.slots[1] = null;
+  p.onPower();
+  assert.equal(p.armed, 'swap', 'armed while a pad was free');
+  st.slots[1] = crew(2, 1, 1);
+  p.onSend(0);
+  assert.equal(st.power.left, 1, 'and not spent once the pads are stuck');
+});
+
+test('a lift armed while its last crew member leaves its pad is put away', () => {
+  const att = new R.Attempt(R.cloneBoard(buildLevel(levelWith('lift')).board));
+  att.send(0, LAND);
+  const p = page(att, V.newLook(), 'play');
+  p.onPower();
+  assert.equal(p.armed, 'lift');
+  att.board.slots.fill(null); // the crew member fired its last shot and left (leave(), renderPad())
+  p.showPower();
+  assert.equal(p.armed, null, 'nothing left to lift');
+});
+
+test('the power-up button is not shown over the win\'s card or the ending', () => {
+  const att = new R.Attempt(R.cloneBoard(buildLevel(levelWith('pad')).board));
+  for (const [state, hidden] of [['play', false], ['jam', false], ['won', true], ['done', true]]) {
+    const p = page(att, V.newLook(), state);
+    p.showPower();
+    assert.equal(p.$('power').hidden, hidden, state);
+  }
 });

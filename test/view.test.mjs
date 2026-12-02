@@ -442,3 +442,20 @@ test('ticks that hold the shots while the player turns the sculpture fast are no
   assert.equal(shots, 0, 'the crew held their shots');
   assert.deepEqual([st.quiet, R.isJammed(st)], [0, false], 'and did not wait, so the board is not out of room');
 });
+
+test('a frame whose pace goes from 1x to 4x between its ticks never turns the board back against a fast turn', () => {
+  // A flick turns the sculpture fast over a frame: its first tick, at 1x, takes the view where the
+  // screen shows it now. A crew member lands, R.pace() goes to 4x, and the next tick in the same
+  // frame sees the same move over four times the time: it must not read it as slow and take a view
+  // from earlier in the frame.
+  const att = new R.Attempt(R.cloneBoard(buildLevel(0).board)), look = V.newLook();
+  V.settleOn(look, att.board);
+  look.hand = 'fling';
+  look.fromY = look.yaw; look.fromP = look.pitch;
+  look.yaw += 0.033; // 2 radians a second over the frame: faster than HELD_TURN at 1x, slower at 4x
+  V.beforeTick(look, att, null, 0.3, FRAME);
+  const first = att.board.yaw;
+  assert.equal(first, R.yawUnits(look.yaw), 'the 1x tick takes the view on the screen now');
+  V.beforeTick(look, att, null, 0.5, FRAME * R.FAST);
+  assert.equal(att.board.yaw, first, 'the 4x tick after it does not turn the board back');
+});
