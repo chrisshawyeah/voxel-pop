@@ -1514,16 +1514,16 @@ function showView(dt) {
 
 // The pinch (19dec, prototype): two fingers zoom in and out about the point between them, and
 // moving them together pans; it follows the fingers exactly and stops dead at both ends, from the
-// whole sculpture (1 time) to where a cube shows 36 px (at least 1.5 and at most 5 times). One
+// whole sculpture (1 time) to where a cube shows 45 px (at least 1.5 and at most 6.5 times). One
 // finger turns and tilts as before, by less the more it is zoomed, so the cubes under it keep up.
 // A second finger ends a drag where it is (no fling); after a pinch nothing turns until every
 // finger is up. The rules do not know the zoom yet (the design's lens in js/logic.js comes with
 // the build): the crew still aim at the whole sculpture.
 const lens = { zoom: 1, panX: 0, panY: 0, ease: null };
-const ZOOM_CUBE = 36; // px a cube may grow to at the largest zoom (the references' 9.2 % of the width)
+const ZOOM_CUBE = 45; // px a cube may grow to at the largest zoom (the colouring game's 44.9 pt, 11.5 % of the width, on its longer edge)
 function zoomMax() {
   const at1 = (stage.cubePx || 8) / Math.max(1, stage.zoom || 1);
-  return Math.max(1.5, Math.min(5, ZOOM_CUBE / at1)); // 5 times at most: the references reach 5.1 (1.84 % to 9.4 % of the width)
+  return Math.max(1.5, Math.min(6.5, ZOOM_CUBE / at1)); // 6.5 times at most: the colouring game reaches 6.25 (7.2 to 44.9 pt)
 }
 // Window centre `pan` (parts of the stage from its middle) kept inside the 1-time frame.
 const panIn = (pan, z) => Math.max(-(0.5 - 0.5 / z), Math.min(0.5 - 0.5 / z, pan));
