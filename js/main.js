@@ -71,7 +71,7 @@ if (Number.isNaN(current)) current = 0;
 // (onSend()), so no cube goes before it can be seen.
 let stage = {
   shown: 0, load(...a) { this.loaded = a; }, setView(...v) { this.view = v; },
-  update() {}, resize() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {},
+  update() {}, resize() {}, measure() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {},
   // The lens: no finger aims and no lens shows until the sculpture is drawn.
   aimOf: () => null, lensAt() {}, setAims() {}, hideLens() {}, lens: null, aimRings: [],
 };
@@ -1052,6 +1052,8 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); // the first frame's time can come before the script's
   last = now;
+  // Where things are on the page, read before this frame changes anything (one layout, not one a shot).
+  stage.measure();
   const wall = Date.now();
   // The frames stopped that long: the page was away. A touch since the last frame came after it
   // (one handled before this frame, or after the page showed and said so first).
