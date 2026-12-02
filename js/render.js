@@ -29,7 +29,7 @@ const CHIPS = 5;        // chips a cube bursts into (a pad fires up to 30 shots 
 // shots a tick a pad, js/logic.js volleyFor), and without a cap their chips used the whole pool up in
 // a fraction of a second, so every chip was taken back long before it fell away; with it, the cubes
 // landing together share the frame's chips and each chip lives out its fall.
-const CHIPS_A_FRAME = 30;
+const CHIPS_A_FRAME = 18;
 const PUFFS_A_FRAME = 2; // each puff is a draw of its own: on the atom 2 a frame keeps about 36 showing, under the pool of 48
 const PUFF_LIFE = 0.3;  // seconds a puff takes to swell and fade
 const POP = 0.12;       // seconds a hit cube takes to pop: a quick swell to a third past its size, then it shrinks to nothing, gathering speed
@@ -374,7 +374,7 @@ export class Stage {
       const c = this.chipState[this.chipNext];
       const id = this.chipNext;
       this.chipNext = (this.chipNext + 1) % CHIP_POOL;
-      c.life = c.max = 0.65 + Math.random() * 0.45;
+      c.life = c.max = (0.65 + Math.random() * 0.45) / Math.min(1.6, Math.sqrt(this.big)); // a big sculpture's chips are bigger, so they go sooner
       c.size = (0.45 + Math.random() * 0.6) * Math.min(2.2, this.big ** 0.7);
       c.p.copy(p);
       c.v.set(

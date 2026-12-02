@@ -14,7 +14,7 @@ const COMBO_WORDS = ['', '', 'Nice', 'Great', 'Super', 'Amazing'];
 
 export class Juice {
   constructor({ stage, word, intro }) {
-    this.stageEl = stage;   // the element that shakes (the 3D stage and what sits on it)
+    this.stageEl = stage;   // the element that shakes: the 3D view only, so words on the stage stay readable
     this.wordEl = word;     // the combo's word, over the top of the stage
     this.introEl = intro;   // the level's name card at its start
     this.shakeT = 0; this.shakeMax = 0; this.shakeAmp = 0;
@@ -48,6 +48,9 @@ export class Juice {
     if (this.combo >= 2) this.say(`${COMBO_WORDS[Math.min(this.combo, COMBO_WORDS.length - 1)]} x${this.combo}`, color, this.combo);
     return this.combo;
   }
+
+  // Takes the combo's word away at once (the win has its own card).
+  hush() { if (this.wordEl) { this.wordEl.getAnimations().forEach(a => a.cancel()); this.wordEl.hidden = true; } }
 
   // A new level, an undo or a restore: the combo starts again (the best is kept for the level).
   resetCombo(best = false) { this.combo = 0; this.lastDone = -Infinity; if (best) this.best = 0; }
@@ -87,8 +90,9 @@ export class Juice {
       { transform: 'translate(-50%, 6px) scale(1.06, 0.92) rotate(3deg)', opacity: 1, offset: 0.17, easing: 'ease-out' },
       { transform: 'translate(-50%, -4px) scale(0.97, 1.04) rotate(-1.5deg)', opacity: 1, offset: 0.26 },
       { transform: 'translate(-50%, 0) scale(1) rotate(0deg)', opacity: 1, offset: 0.34 },
-      { transform: 'translate(-50%, 0) scale(1) rotate(0deg)', opacity: 1, offset: 0.78, easing: 'ease-in' },
-      { transform: 'translate(-50%, -70px) scale(0.85) rotate(4deg)', opacity: 0 },
+      { transform: 'translate(-50%, 0) scale(1) rotate(0deg)', opacity: 1, offset: 0.84, easing: 'ease-in' },
+      { transform: 'translate(-50%, 8px) scale(1.04, 0.94) rotate(0deg)', opacity: 1, offset: 0.88, easing: 'ease-in' },
+      { transform: 'translate(-50%, -120px) scale(0.9, 1.1) rotate(3deg)', opacity: 0 },
     ], { duration: 1500, easing: 'cubic-bezier(.3,.7,.4,1)' });
     const gone = () => { if (el.getAnimations().length === 0) el.hidden = true; };
     a.onfinish = gone; a.oncancel = gone;

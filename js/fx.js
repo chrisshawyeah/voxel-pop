@@ -12,7 +12,7 @@ const WHOLE = 48;     // shots drawn whole (ink edge, tail, shine); past that, a
 const MAX_RINGS = 80;
 const MAX_SPARKS = 240;
 const MAX_STARS = 36;   // the stars where shots land
-const STARS_A_FRAME = 5; // ... at most this many new ones a frame (a big sculpture lands 60 a tick)
+const STARS_A_FRAME = 3; // ... at most this many new ones a frame (a big sculpture lands 60 a tick)
 const MAX_FLOATS = 10;
 const MAX_CONFETTI = 360;
 const INK = '#1f2547';
@@ -91,15 +91,15 @@ export class Fx {
     if (this.starsNow >= STARS_A_FRAME) return;
     this.starsNow++;
     if (this.stars.length >= MAX_STARS) this.stars.shift();
-    this.stars.push({ x, y, color, life: 0.2, max: 0.2, rot: Math.random() * Math.PI, size: 13 + Math.random() * 5 });
-    this.spark(x, y, color, 3, { speed: 220, up: 90, life: 0.38, size: 3.5 });
+    this.stars.push({ x, y, color, life: 0.16, max: 0.16, rot: Math.random() * Math.PI, size: 10 + Math.random() * 4 });
+    this.spark(x, y, color, 2, { speed: 200, up: 80, life: 0.3, size: 3.5 });
   }
 
   // Words or a number floating up from (x, y), in heavy type with an ink edge: "+120" as a crew
   // member finishes. It pops in bigger, settles, rises and fades.
   float(text, x, y, color, size = 22) {
     if (this.floats.length >= MAX_FLOATS) this.floats.shift();
-    this.floats.push({ text, x, y, color, size, life: 0.95, max: 0.95 });
+    this.floats.push({ text, x, y, color, size, life: 0.75, max: 0.75 });
   }
 
   get busy() { return this.shots.length > 0; }

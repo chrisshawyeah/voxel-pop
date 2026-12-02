@@ -98,7 +98,7 @@ function loadStage() {
 const fx = new Fx($('fx'));
 const sound = new Sound();
 const buzz = new Buzz($('haptic'));
-const juice = new Juice({ stage: $('stage'), word: $('combo'), intro: $('intro') });
+const juice = new Juice({ stage: $('gl'), word: $('combo'), intro: $('intro') });
 // Each crew member's number when the level was dealt, by its id: how full it is on a pad (the body
 // drains as it fires) and the "+120" it throws as it finishes. Kept for the level being played.
 let fullOf = new Map();
@@ -873,8 +873,8 @@ function onSend(ci) {
 // lands (the hop takes 150 ms, js/main.js flyFrom()) with a soft bump and a ring.
 function sendDust(from, slot) {
   const c = st.palette[st.slots[slot]?.color] || '#fff';
-  fx.ring(from.left + from.width / 2, from.top + from.height * 0.8, 'rgba(255, 255, 255, 0.9)', 6, 26, 0.3, 4);
-  fx.spark(from.left + from.width / 2, from.top + from.height * 0.8, '#ffffff', 4, { speed: 120, up: 60, life: 0.35, size: 4 });
+  fx.ring(from.left + from.width / 2, from.bottom + 2, 'rgba(255, 255, 255, 0.85)', 4, 18, 0.22, 3);
+  fx.spark(from.left + from.width / 2, from.bottom, c, 3, { speed: 110, up: 40, life: 0.3, size: 3 });
   sound.land();
   const pad = padEls[slot], g = gen;
   if (!pad || calm()) return;
@@ -882,7 +882,8 @@ function sendDust(from, slot) {
   setTimeout(() => {
     if (g !== gen) return;
     const r = pad.getBoundingClientRect();
-    fx.ring(r.left + r.width / 2, r.bottom - 6, c, 8, 34, 0.3, 4);
+    fx.ring(r.left + r.width / 2, r.bottom - 6, c, 8, 38, 0.32, 5);
+    fx.spark(r.left + r.width / 2, r.bottom - 6, c, 5, { speed: 170, up: 50, life: 0.35, size: 4 });
   }, 140);
 }
 
@@ -980,7 +981,7 @@ function leave(slot) {
   const x = r.left + r.width / 2, y = r.top + r.height / 2;
   fx.poof(x, y, color);
   const full = fullOf.get(el.dataset.id) ?? fullOf.get(Number(el.dataset.id));
-  if (full) fx.float(`+${full}`, x, r.top - 4, color, combo >= 2 ? 26 : 22);
+  if (full) fx.float(`+${full}`, x, r.top - 22, color, combo >= 2 ? 26 : 22);
   // A happy hop: it springs up and spins, swells, and pops away into its sparkles.
   el.animate(calm() ? [{ opacity: 1 }, { opacity: 0 }] : [
     { transform: 'none', opacity: 1 },
@@ -1064,7 +1065,8 @@ function win() {
   stage.finale(); fx.party(); buzz.tick(0);
   // A white flash over the stage and a shake as the last cube goes.
   juice.shake(8, 420);
-  if (!calm()) $('flash').animate([{ opacity: 0.75 }, { opacity: 0 }], { duration: 360, easing: 'ease-out' });
+  if (!calm()) $('flash').animate([{ opacity: 0.4 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' });
+  juice.hush();
   if (current === LAST || (clearedMask & ALL) === ALL) return ending();
   store.set(SAVE_KEY, current + 1); // a page stopped during the confetti comes back on the next level
   sound.win();
@@ -1119,7 +1121,7 @@ function jam() {
   $('banner').classList.add('jam');
   juice.shake(6, 360);
   stage.kick(2.2);
-  if (!calm()) $('pads').animate([{ transform: 'none' }, { transform: 'translateY(6px) scale(1.02, 0.96)', offset: 0.25 }, { transform: 'translateY(-3px)', offset: 0.6 }, { transform: 'none' }], { duration: 320, easing: 'ease-out' });
+  if (!calm()) $('pads').animate([{ transform: 'none' }, { transform: 'translateX(-7px) rotate(-1deg)', offset: 0.12 }, { transform: 'translateX(6px) rotate(1deg)', offset: 0.3 }, { transform: 'translateX(-4px)', offset: 0.5 }, { transform: 'translateX(3px)', offset: 0.7 }, { transform: 'translateX(-1px)', offset: 0.85 }, { transform: 'none' }], { duration: 520, easing: 'ease-out' });
 }
 
 // The tap after running out of room, on the ending, or with a line's preview open, anywhere but
