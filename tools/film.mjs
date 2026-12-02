@@ -17,6 +17,8 @@ const OUT = process.argv[2];
 if (!OUT) { console.log('usage: node tools/film.mjs <out dir> [scene ...]'); process.exit(2); }
 const ALL = ['start', 'send', 'shots', 'leave', 'win', 'jam', 'power', 'swap', 'atom'];
 const SCENES = process.argv.slice(3).length ? process.argv.slice(3) : ALL;
+const unknown = SCENES.filter(s => !ALL.includes(s));
+if (unknown.length) { console.log(`no scene ${unknown.join(', ')}: the scenes are ${ALL.join(', ')}`); process.exit(2); }
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 
 // The page's clock, timers and animations, all on frames the film asks for.
@@ -53,7 +55,7 @@ function fakeClock() {
     hold();
     t += ms;
     for (const [id, tm] of [...timers].sort((x, y) => x[1].at - y[1].at)) {
-      if (tm.at > t) continue;
+      if (tm.at > t || !timers.has(id)) continue; // cleared by a timer that ran before it this frame
       if (tm.every) tm.at += tm.every; else timers.delete(id);
       if (typeof tm.fn === 'function') tm.fn(...tm.a);
     }
@@ -74,7 +76,7 @@ const made = [];
 try {
   for (const scene of SCENES) {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-    page.on('pageerror', e => console.log(`${scene}: page error: ${e.message}`));
+    page.on('pageerror', e => { console.log(`${scene}: page error: ${e.message}`); process.exitCode = 1; });
     await page.addInitScript(() => { try { localStorage.clear(); localStorage.setItem('crumble-crew.taught', '15'); } catch { /* none */ } });
     await page.addInitScript(fakeClock);
     const level = { start: 7, send: 4, shots: 4, leave: 1, win: 1, jam: 2, power: 1, swap: 2, atom: 20 }[scene] || 1;
@@ -94,14 +96,19 @@ try {
     const rect = sel => page.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }, sel);
     const full = { x: 0, y: 0, width: 390, height: 844 };
     // `frames` frames, a picture every `every`, of `clip`.
-    const film = async (frames, every, clip) => {
+    const film = async (frames, every, clip, stop = null) => {
       for (let k = 0; k < frames; k++) {
+        if (stop && await page.evaluate(stop)) break;
         await page.evaluate(() => window.__hold());
         if (k % every === 0) await page.screenshot({ path: join(dir, `${String(shot++).padStart(4, '0')}.png`), clip, timeout: 180000 });
         await step(1);
       }
     };
-    const until = async (test, most, arg) => { for (let k = 0; k < most; k++) { if (await page.evaluate(test, arg)) return true; await step(1); } return false; };
+    const until = async (test, most, arg) => {
+      for (let k = 0; k < most; k++) { if (await page.evaluate(test, arg)) return true; await step(1); }
+      console.log(`${scene}: the moment it waited for did not come in ${most} frames`); process.exitCode = 1;
+      return false;
+    };
     // Sends the front of a line that can shoot now (or any line when none can).
     const sendReady = (covered = false) => page.evaluate(cov => {
       const g = window.crumble, st = g.board;
@@ -142,7 +149,7 @@ try {
       await fill();
       await film(60, 3, full);
       await until(() => window.crumble.state !== 'play', 600);
-      await film(150, 5, full);
+      await film(150, 3, full, () => window.crumble.state === 'play'); // the win's card, not the next level (NEXT_AFTER)
     } else if (scene === 'jam') {
       // A level with a covered front (none of its colour shows) for every pad: sent, nobody on a pad
       // can shoot, nothing changes, and the pads run out of room for sure.
@@ -195,7 +202,7 @@ try {
       for (const f of pick) args.push('-i', join(dir, f));
       args.push('-filter_complex', `${pick.map((_, k) => `[${k}:v]scale=240:-2[v${k}]`).join(';')};${pick.map((_, k) => `[v${k}]`).join('')}hstack=inputs=${pick.length}`, '-q:v', '4', join(OUT, `${scene}-strip.jpg`));
       execFileSync(FFMPEG, args);
-    } catch (e) { console.log(`${scene}: ffmpeg: ${e.message.split('\n')[0]}`); }
+    } catch (e) { console.log(`${scene}: ffmpeg: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
     console.log(`${scene}: ${files.length} frames`);
   }
 } finally {

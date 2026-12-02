@@ -303,7 +303,7 @@ export class Stage {
     const n = Math.min(this.chipsLeft, calm() ? 4 : Math.max(1, Math.min(CHIPS, Math.round(CHIPS_A_FRAME / together / Math.sqrt(this.big)))));
     if (n > 0) { this.burst(p, color, n); this.chipsLeft -= n; }
     if (this.puffsLeft > 0) { this.puffsLeft--; this.puff(p, color); }
-    if (!calm() && this.wob > -0.03) this.wobV = Math.max(-1.2, this.wobV - 0.35); // a hit gives a little, never much
+    if (!calm() && this.wob > -0.03 && this.wobV > -1.2) this.wobV = Math.max(-1.2, this.wobV - 0.35); // a hit gives a little, never much, and never cuts a bigger shove short (kick())
   }
 
   // A shove from outside (js/main.js): the sculpture squashes by `v` (a hit is 0.35, a landing

@@ -259,8 +259,8 @@ export function cloneBoard(st, lean = false) {
     out: Uint8Array.from(st.out),
     taken: Uint8Array.from(st.taken), side: Uint8Array.from(st.side),
     qKey: c ? st.qKey.slice() : null, qBlock: c ? st.qBlock.slice() : null,
-    fKey: c ? st.fKey.slice() : null, fN: c ? st.fN.slice() : null, fBlock: c ? st.fBlock.slice() : null, fRev: c ? st.fRev.slice() : null,
-    sKey: c ? st.sKey.slice() : null, sN: c ? st.sN.slice() : null, sBlock: c ? st.sBlock.slice() : null, sRev: c ? st.sRev.slice() : null,
+    fKey: c ? st.fKey.slice() : null, fN: c ? st.fN.slice() : null, fBlock: c ? st.fBlock.slice() : null,
+    sKey: c ? st.sKey.slice() : null, sN: c ? st.sN.slice() : null, sBlock: c ? st.sBlock.slice() : null,
     fMore: c ? new Map(st.fMore) : null, sMore: c ? new Map(st.sMore) : null,
     aimKey: Float64Array.from(st.aimKey), aimCell: Int32Array.from(st.aimCell),
     memo: null, memoRev: -1, aimLists: [],
@@ -478,8 +478,8 @@ function sightCaches(st) {
   const n = st.cubes;
   Object.assign(st, {
     qKey: new Int32Array(n), qBlock: new Int32Array(n),
-    fKey: new Int32Array(n), fN: new Uint8Array(n), fBlock: new Int32Array(n * F_KEEP), fRev: new Int32Array(n),
-    sKey: new Int32Array(n), sN: new Uint8Array(n), sBlock: new Int32Array(n * F_KEEP), sRev: new Int32Array(n),
+    fKey: new Int32Array(n), fN: new Uint8Array(n), fBlock: new Int32Array(n * F_KEEP),
+    sKey: new Int32Array(n), sN: new Uint8Array(n), sBlock: new Int32Array(n * F_KEEP),
     fMore: new Map(), sMore: new Map(), // every blocking cube of a cube with more than F_KEEP of them
   });
 }
@@ -633,7 +633,7 @@ function faceView(st, i) {
     if (still) return false;
   }
   setHints(st, i, st.fBlock, base, kept(st.fN[u]));
-  st.fKey[u] = key; st.fRev[u] = st.rev;
+  st.fKey[u] = key;
   let more = null;
   const C = camPos(st), { sx, sy } = st;
   const cx = (i % sx) + 0.5, cy = (Math.floor(i / sx) % sy) + 0.5, cz = Math.floor(i / (sx * sy)) + 0.5;
@@ -690,7 +690,7 @@ function shows(st, i) {
     else for (let q = 0; q < k && still; q++) if (!st.cells[st.sBlock[base + q]]) still = false;
     if (still) return false;
   }
-  st.sKey[u] = key; st.sRev[u] = st.rev;
+  st.sKey[u] = key;
   return showsAt(st, i, open, camPos(st), true);
 }
 // What shows() asks, from the camera at C and for the open faces `open`. It stops once even every

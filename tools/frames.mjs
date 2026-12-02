@@ -51,7 +51,7 @@ try {
       g.send(pick);
     }
   });
-  const alive = () => page.evaluate(() => window.crumble.held?.fx || window.crumble.effects || null);
+  const alive = () => page.evaluate(() => window.crumble.effects || window.crumble.held?.fx || null); // every effect, capped; an older version only had held.fx
   // A CPU profile of the busy part, its time by file, so the effects' share shows apart from the
   // rules' (on the atom a rules tick that reaches a new view takes far longer than any effect).
   const cdp = await page.context().newCDPSession(page);
