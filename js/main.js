@@ -71,8 +71,9 @@ if (Number.isNaN(current)) current = 0;
 // view) and hands the last of it on; the rules do not tick (frame()) and a tap sends nobody
 // (onSend()), so no cube goes before it can be seen.
 let stage = {
+  kick() {}, effects: {}, // the cartoon moments' calls (a shove, the effects alive)
   shown: 0, load(...a) { this.loaded = a; }, setView(...v) { this.view = v; },
-  update() {}, resize() {}, measure() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {}, kick() {}, effects: {},
+  update() {}, resize() {}, measure() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {},
   // The lens: no finger aims and no lens shows until the sculpture is drawn.
   aimOf: () => null, lensAt() {}, setAims() {}, hideLens() {}, lens: null, aimRings: [],
 };
@@ -1067,7 +1068,7 @@ function win() {
   if (current === LAST || (clearedMask & ALL) === ALL) return ending();
   store.set(SAVE_KEY, current + 1); // a page stopped during the confetti comes back on the next level
   sound.win();
-  sayWon(`${LEVELS[current].name} popped!${clean ? ' Clean clear' : ''}`, stars, newBest, { cubes: st.total, combo: juice.best, undos: att.undos });
+  sayWon(`${LEVELS[current].name} popped!${clean ? ' Clean clear' : ''}`, stars, newBest);
   const g = gen;
   setTimeout(() => { if (g === gen) start(current + 1); }, NEXT_AFTER);
 }
@@ -1176,14 +1177,14 @@ function frame(now) {
   showView(dt);
   stage.update(dt);
   fx.update(dt);
-  juice.update(dt);
   requestAnimationFrame(frame);
 }
 
 // The win: its words, then its stars popping in one by one with sparkles, "New best" when it beat
 // the level's best so far, and three tiles: the cubes popped (counting up), the best combo and the
 // undos taken.
-function sayWon(text, stars, newBest, { cubes = 0, combo = 0, undos = 0 } = {}) {
+function sayWon(text, stars, newBest) {
+  const cubes = st.total, combo = juice.best, undos = att.undos;
   const b = $('banner');
   clearTimeout(bannerTimer);
   b.classList.remove('jam');
@@ -1229,9 +1230,10 @@ function say(text, ms) {
 // for a level boundary as before.
 // (vendor/RoundedBoxGeometry.js is no longer used but stays in place: older versions still fetch it
 // here before they load a new one.)
-const FRESH = ['css/game.css', 'js/main.js', 'js/render.js', 'js/fx.js', 'js/juice.js', 'js/audio.js', 'js/levels.js', 'js/logic.js', 'js/models.js',
+const FRESH = ['css/game.css', 'js/main.js', 'js/render.js', 'js/fx.js', 'js/audio.js', 'js/levels.js', 'js/logic.js', 'js/models.js',
   'vendor/three.module.js', 'vendor/three.core.js'];
 let checking = 0; // when the check out now started (Date.now), 0 when none is
+FRESH.push('js/juice.js'); // the cartoon moments (js/juice.js) must come through whole as well
 // The version the page last reloaded to load, and when: "abc1234@1762850000000".
 const lastReload = () => { const [build, at] = String(store.get(UPDATE_KEY) || '').split('@'); return { build, at: Number(at) || 0 }; };
 if (lastReload().build === BUILD) store.remove(UPDATE_KEY); // that reload worked
@@ -1521,8 +1523,6 @@ window.crumble = {
   get sends() { return att.sends.length; }, get undos() { return att.undos; },
   get clean() { return !!(cleanMask & bit(current)); }, get stars() { return bestStars[current]; }, get speed() { return speed; },
   get drawn() { return { shots: fx.shots.length, cubes: stage.shown }; },
-  // The effects alive now, every one of them capped (js/fx.js, js/render.js), for the checks.
-  get effects() { return { ...fx.counts, ...stage.effects }; },
   get view() { return { yaw: st.yaw, pitch: st.pitch, spin: st.spin, hand: look.hand, shown: [look.yaw, look.pitch] }; },
   // Where a finger aims (the rules' st.aimAt), the lens on screen, the cubes the crew would hit with
   // where each shows on the page, and how many rings the lens draws.
@@ -1535,4 +1535,6 @@ window.crumble = {
   // with the line or pad, `arg`).
   get power() { return st.power && { ...st.power, armed }; },
   usePower: arg => (st.power?.kind === 'pad' || arg === undefined ? onPower() : (state === 'play' || state === 'jam') && usePowerNow(arg)),
+  // The effects alive now, every one of them capped (js/fx.js, js/render.js), for the checks.
+  get effects() { return { ...fx.counts, ...stage.effects }; },
 };

@@ -32,13 +32,13 @@ const CHIPS = 5;        // chips a cube bursts into (a pad fires up to 30 shots 
 const CHIPS_A_FRAME = 30;
 const PUFFS_A_FRAME = 4;
 const PUFF_LIFE = 0.3;  // seconds a puff takes to swell and fade
-const POP = 0.12;       // seconds a hit cube takes to pop: a swell past its size, then gone
+const POP = 0.12;       // seconds a hit cube takes to pop: a quick swell to a third past its size, then it shrinks to nothing, gathering speed
 const GLOW = 0.1;       // seconds a cube takes to glow white before its shot lands
 const SWELL = 0.1;      // how much a glowing cube swells before it is hit (a tenth bigger)
 const SHADOW_Y = -1.2;  // the soft shadow on the floor nobody sees, under the floating sculpture
 const GRAVITY = 24;
-const DROP = 0.2;       // how high the sculpture drops from at a level's start, as a part of its height: a short hop, so it never leaves the view
-const DROP_MIN = 1.2;   // ... and never less than this many cubes
+const DROP = 1.2;       // how high the sculpture drops from at a level's start, in cubes at least ...
+const DROP_PART = 0.2;  // ... and a fifth of its height: a short hop, so it never leaves the view
 const DROP_TIME = 0.34; // seconds it falls
 const LANDING = 3.4;    // how hard it squashes as it lands (a hit gives at most 1.2)
 const WOB_MAX = 0.14;   // the most it squashes or stretches, as a part of its height
@@ -51,8 +51,8 @@ const tmpC = new THREE.Color();
 const white = new THREE.Color('#ffffff');
 const noTurn = new THREE.Quaternion();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-const easeOutCubic = t => 1 - (1 - t) ** 3;
 const easeOutBack = t => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2; // past 1 a little, then back
+const easeOutCubic = t => 1 - (1 - t) ** 3;
 // Instance n of an instanced attribute (a matrix: 16 numbers, a colour: 3) has changed: only the
 // instances that changed go to the graphics card this frame (three.js merges neighbouring ones).
 // Before, one cube glowing or popping sent every cube's matrix and colour again, and one chip flying
@@ -161,7 +161,6 @@ export class Stage {
     this.flashes = new Map(); // instance -> seconds glowing
     this.pops = [];           // instances popping: { id, t }
     this.drop = null;         // the sculpture dropping into place at a level's start: seconds so far
-    this.dropFrom = DROP_MIN;
     this.onLand = null;       // called once as the sculpture lands at a level's start (js/main.js)
     this.chipsLeft = CHIPS_A_FRAME; // chips and puffs this frame may still start
     this.puffsLeft = PUFFS_A_FRAME;
@@ -224,16 +223,15 @@ export class Stage {
     const rad = reach + 0.5;
     this.shadow.scale.set(rad * 2, rad * 2, 1); // fades out at its edges, so it is never cut off
     this.size = { top, reach, rad };
+    // The atom is about six times as wide as the doughnut and drawn that much smaller: its chips are
+    // made bigger and thrown faster to match, so they read on a phone.
+    this.big = Math.max(1, reach / 9);
     this.flashes.clear();
     this.pops.length = 0;
     this.wob = this.wobV = 0;
     this.sculpt.scale.set(1, 1, 1); // update() sets the squash only while a wobble moves, so one stopped here would stay
     this.drop = build && !calm() ? 0 : null;
-    this.dropFrom = Math.max(DROP_MIN, top * DROP);
-    this.sculpt.position.y = this.drop === null ? 0 : this.dropFrom;
-    // The atom is about six times as wide as the doughnut and drawn that much smaller: its chips are
-    // made bigger and thrown faster to match, so they read on a phone.
-    this.big = Math.max(1, reach / 9);
+    this.sculpt.position.y = this.drop === null ? 0 : DROP;
     // A shot can land in the tick that runs before this board's first frame is drawn (js/main.js
     // frame()): its puff and chips go where the cube stands on this board, not on the last one.
     this.spin.rotation.y = yawRad(board.yaw);
@@ -387,7 +385,7 @@ export class Stage {
       c.fall = GRAVITY * this.big;
       c.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
       c.w.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18);
-      this.chips.setColorAt(id, tmpC.copy(color).offsetHSL(0, 0.05, (Math.random() - 0.3) * 0.2));
+      this.chips.setColorAt(id, tmpC.copy(color).offsetHSL(0, 0, (Math.random() - 0.5) * 0.18));
       changed(this.chips.instanceColor, id, 3);
       this.chipSpan = Math.min(CHIP_POOL, this.chipSpan + 1);
     }
@@ -447,6 +445,7 @@ export class Stage {
   }
 
   update(dt) {
+    this.chipsLeft = CHIPS_A_FRAME; this.puffsLeft = PUFFS_A_FRAME; // for the shots the next frame lands
     this.spin.rotation.y = this.yaw;
     // The sculpture gives under fire and springs back (squashing from its base).
     if (this.wob || this.wobV) {
@@ -462,7 +461,7 @@ export class Stage {
       // it lands (and js/main.js's thump).
       this.drop += dt;
       const t = Math.min(1, this.drop / DROP_TIME);
-      this.sculpt.position.y = this.dropFrom * (1 - t * t);
+      this.sculpt.position.y = Math.max(DROP, (this.size?.top || 0) * DROP_PART) * (1 - t * t);
       const st = 0.1 * t * t;
       this.sculpt.scale.set(1 - st * 0.5, 1 + st, 1 - st * 0.5);
       if (t >= 1) {
@@ -495,7 +494,6 @@ export class Stage {
         const p = this.pops[k];
         p.t += dt;
         if (p.t >= POP) { this.mesh.setMatrixAt(p.id, ZERO); changed(this.mesh.instanceMatrix, p.id, 16); this.pops.splice(k, 1); continue; }
-        // A quick swell to a third past its size, then it shrinks to nothing, gathering speed.
         const e = p.t / POP;
         this.place(p.id, e < 0.35 ? 1 + SWELL + (0.33 - SWELL) * easeOutCubic(e / 0.35) : 1.33 * (1 - ((e - 0.35) / 0.65) ** 1.6), 0);
         this.mesh.setColorAt(p.id, white);
@@ -547,7 +545,6 @@ export class Stage {
     }
     this.renderer.render(this.scene, this.camera);
     if (this.lens) this.drawLens();
-    this.chipsLeft = CHIPS_A_FRAME; this.puffsLeft = PUFFS_A_FRAME; // for the shots the next frame lands
   }
 
   // ---------- the lens and the aim ----------

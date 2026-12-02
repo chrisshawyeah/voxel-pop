@@ -20,6 +20,15 @@ export class Juice {
     this.shakeT = 0; this.shakeMax = 0; this.shakeAmp = 0;
     this.counters = [];     // numbers counting up: { el, from, to, t, max, fmt }
     this.combo = 0; this.best = 0; this.lastDone = -Infinity;
+    // Its own frames: the shake and the counters move on with the page's frames, whatever the game's
+    // loop is doing.
+    let last = performance.now();
+    const frame = now => {
+      this.update(Math.max(0, Math.min(0.05, (now - last) / 1000)));
+      last = now;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   }
 
   // A shake of `amp` pixels that dies away over `ms`. A smaller one does not cut a bigger one short.
