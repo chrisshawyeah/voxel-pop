@@ -175,7 +175,9 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   shows on the screen as it is hit (`js/view.js`; `test/view.test.mjs`, and
   `node tools/screen-check.mjs` in a browser). The one gap left is the rules' own: while it turns
   they look from the middle of each 64th of a turn (`VIEW_STEP` in `js/logic.js`), up to 2.8
-  degrees from the screen, so about one shot in 200 to 500 takes a cube that showed them only a
+  degrees from the screen; on a sculpture built bigger, reaching more than `VIEW_REACH` (24) cells
+  from its middle, half that step for each doubling of its reach (`viewStep`), so the gap spans no
+  more of its smaller cubes. About one shot in 100 to 500 takes a cube that showed them only a
   sliver and the screen not at all.
 - Errors and slow play are reported to GlitchTip, Chris's error tracker (project `crumble-crew`):
   a script error or a promise nobody caught, and "slow" when the frames stay under 20 a second for

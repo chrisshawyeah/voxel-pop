@@ -179,7 +179,7 @@ export function makeBoard(model) {
     // What the sight checks found for each cube in this view (plainView(), faceView(), shows()):
     // made the first time they are asked (sightCaches()), left out of a lean copy (cloneBoard()).
     qKey: null, slotOf: null, cubes: 0,
-    reachR, topY,
+    reachR, topY, vstep: stepFor(reachR), // the step of the turn the rules look from (viewStep())
     // How many shots a crew member fires a tick (volleyFor()): more on a bigger sculpture, so a
     // level takes about as long to play whatever its size.
     volley: volleyFor(0),
@@ -340,13 +340,27 @@ export function removeCube(st, i) {
 }
 
 // ---------- the view: what the camera sees ----------
-// While the sculpture turns, the rules look from the middle of the step of VIEW_STEP (about 2.8
-// degrees) it is in, so what is in view changes 64 times a turn, not every tick, and is worked out
-// once for each; the screen is never more than 1.4 degrees from the view the rules use. While the
-// player holds it still they look from exactly where it stands.
-export const VIEW_STEP = 64;
-const yawKey = st => (st.spin ? Math.floor(st.yaw / VIEW_STEP) : YAW_STEPS / VIEW_STEP + st.yaw);
-const viewYaw = st => (st.spin ? Math.floor(st.yaw / VIEW_STEP) * VIEW_STEP + VIEW_STEP / 2 : st.yaw);
+// While the sculpture turns, the rules look from the middle of the step of the turn it is in
+// (viewStep()), so what is in view changes once a step, not every tick, and is worked out once for
+// each; the screen is at most half a step from the view the rules use. While the player holds it
+// still they look from exactly where it stands. A step is VIEW_STEP (5.6 degrees, 64 a turn) on a
+// sculpture that reaches up to VIEW_REACH cells from its middle as it turns, and half that for each
+// doubling of its reach beyond. On a sculpture built bigger (`scale` in js/levels.js) the cubes are
+// smaller on the screen and the same angle slides a part in front across more of them, so more of
+// the cubes the rules saw through a gap show no pixel on the screen (2dec, a still sculpture seen
+// 2 degrees from the rules' view: 0.2% of them on the atom at its own size, 1.05% at 2.45 times).
+// Played as test/view.test.mjs plays at 64 a turn, the big sculptures reaching up to 24 cells took
+// such a cube with under 1% of their shots (the windmill, reaching 21.5, 0.74%; the lantern 0.95%);
+// the atom, reaching 26, with 1.1% (25 of 2,329), and at 128 a turn with 0.6%.
+export const VIEW_STEP = 64, VIEW_REACH = 24;
+const stepFor = reach => {
+  let s = VIEW_STEP;
+  for (let r = reach; r > VIEW_REACH && s > VIEW_STEP / 8; r /= 2) s /= 2;
+  return s;
+};
+export const viewStep = st => st.vstep || (st.vstep = stepFor(st.reachR));
+const yawKey = st => (st.spin ? Math.floor(st.yaw / viewStep(st)) : YAW_STEPS / viewStep(st) + st.yaw);
+const viewYaw = st => (st.spin ? Math.floor(st.yaw / viewStep(st)) * viewStep(st) + viewStep(st) / 2 : st.yaw);
 const viewKey = st => yawKey(st) * PITCH_STEPS + st.pitch;
 
 // The camera's direction seen from the sculpture, in the grid's own frame: the sculpture turned by
@@ -477,7 +491,8 @@ function plainView(st, i, m) {
   const n = SIDE_N[best], C = camPos(st), { sx, sy } = st;
   const px = (i % sx) + 0.5 + n[0] * 0.5, py = (Math.floor(i / sx) % sy) + 0.5 + n[1] * 0.5, pz = Math.floor(i / (sx * sy)) + 0.5 + n[2] * 0.5;
   const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
-  const b = lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L);
+  setHints(st, i, st.qBlock, u, 1);
+  const b = blocker(st, i, px, py, pz, wx / L, wy / L, wz / L);
   st.qKey[u] = key; st.qBlock[u] = b;
   return b === -1;
 }
@@ -519,6 +534,54 @@ const FACE_POINTS = [[0, 0], [0.4, 0.4], [-0.4, 0.4], [0.4, -0.4], [-0.4, -0.4]]
 // keeps them all in a list aside (st.fMore, st.sMore), so a hidden cube is looked at again only when
 // a cube that hid it goes.
 const F_KEEP = 8;
+// The walk along the grid (lineFrom()) is the costly part of the sight checks. When a cube is looked
+// at again, from a new step of the view or for a swing (swing()), the cubes that blocked its lines the
+// last time mostly block them still: a line that runs through the inside of one of those cubes'
+// cells (a hair in from its faces) would meet that cube, or one before it, so it is blocked, and no
+// walk is needed. The answer is the walk's own either way; only which cube is kept as the one that
+// blocked can differ, and any cube on the line does (blocked stays blocked while it is there).
+const HINT = new Int32Array(F_KEEP), HX = new Float64Array(F_KEEP), HY = new Float64Array(F_KEEP), HZ = new Float64Array(F_KEEP);
+let hints = 0;
+// The cubes still on the board among blocks[at] to blocks[at + n - 1], each once, as the hints for
+// cube i's lines. kept(): how many a check kept the last time (none when the cube showed, 255).
+const kept = k => (k === 255 ? 0 : Math.min(k, F_KEEP));
+function setHints(st, i, blocks, at, n) {
+  hints = 0;
+  if (!blocks || at < 0) return;
+  const { sx, sy, cells } = st;
+  for (let q = at; q < at + n; q++) {
+    const b = blocks[q];
+    if (b === i || !(cells[b] > 0)) continue;
+    let h = 0;
+    while (h < hints && HINT[h] !== b) h++;
+    if (h < hints) continue;
+    HINT[hints] = b; HX[hints] = b % sx; HY[hints] = Math.floor(b / sx) % sy; HZ[hints] = Math.floor(b / (sx * sy));
+    hints++;
+  }
+}
+// The first hint whose cell the line from (px, py, pz) in direction (vx, vy, vz) runs through, a
+// hair in from its faces and past where lineFrom() starts, or -1 when it misses them all. A hint
+// that blocks goes to the front, as the face's next line likely runs through it too.
+const HAIR = 1e-6;
+function hinted(px, py, pz, vx, vy, vz) {
+  for (let h = 0; h < hints; h++) {
+    const bx = HX[h], by = HY[h], bz = HZ[h];
+    let lo = 1e-3, hi = Infinity, a, b;
+    if (vx) { a = (bx + HAIR - px) / vx; b = (bx + 1 - HAIR - px) / vx; if (a > b) { const t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b; } else if (px <= bx + HAIR || px >= bx + 1 - HAIR) continue;
+    if (vy) { a = (by + HAIR - py) / vy; b = (by + 1 - HAIR - py) / vy; if (a > b) { const t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b; } else if (py <= by + HAIR || py >= by + 1 - HAIR) continue;
+    if (vz) { a = (bz + HAIR - pz) / vz; b = (bz + 1 - HAIR - pz) / vz; if (a > b) { const t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b; } else if (pz <= bz + HAIR || pz >= bz + 1 - HAIR) continue;
+    if (lo >= hi) continue;
+    const c = HINT[h];
+    if (h) { HINT[h] = HINT[0]; HX[h] = HX[0]; HY[h] = HY[0]; HZ[h] = HZ[0]; HINT[0] = c; HX[0] = bx; HY[0] = by; HZ[0] = bz; }
+    return c;
+  }
+  return -1;
+}
+// The first cube on the line, as lineFrom() finds it, or a hint it runs through.
+function blocker(st, i, px, py, pz, vx, vy, vz) {
+  if (hints) { const b = hinted(px, py, pz, vx, vy, vz); if (b >= 0) return b; }
+  return lineFrom(st, i, px, py, pz, vx, vy, vz);
+}
 function openFaces(st, i) {
   const { sx, sy, sz, cells, out } = st;
   const x = i % sx, y = Math.floor(i / sx) % sy, z = Math.floor(i / (sx * sy));
@@ -555,6 +618,7 @@ function faceView(st, i) {
     else for (let q = 0; q < k && still; q++) { const b = st.fBlock[base + q]; if (b >= 0 && !st.cells[b]) still = false; }
     if (still) return false;
   }
+  setHints(st, i, st.fBlock, base, kept(st.fN[u]));
   st.fKey[u] = key; st.fRev[u] = st.rev;
   let more = null;
   const C = camPos(st), { sx, sy } = st;
@@ -572,7 +636,7 @@ function faceView(st, i) {
       const a = FACE_POINTS[q][0], b2 = FACE_POINTS[q][1];
       const px = fx + (ax === 1 ? b2 : ax === 2 ? a : 0), py = fy + (ax === 2 ? b2 : ax === 0 ? a : 0), pz = fz + (ax === 0 ? b2 : ax === 1 ? a : 0);
       const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
-      const b = lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L);
+      const b = blocker(st, i, px, py, pz, wx / L, wy / L, wz / L);
       if (b === -1) { if (++clear >= need) { st.fN[u] = 255; return true; } continue; }
       if (more) { if (!more.includes(b)) more.push(b); continue; }
       let w = 0; // each blocking cube kept once
@@ -632,6 +696,7 @@ function showsAt(st, i, open, C, keep) {
     if (facing[f] > SHOW_FACING) most += facing[f];
   }
   let share = 0, k = 0, more = null;
+  if (most >= SHOW_MIN - 1e-9) setHints(st, i, st.sBlock, st.sBlock ? st.slotOf[i] * F_KEEP : -1, st.sBlock ? kept(st.sN[st.slotOf[i]]) : 0);
   for (let f = 0; f < 6 && most >= SHOW_MIN - 1e-9; f++) {
     if (!(open & (1 << f)) || facing[f] <= SHOW_FACING) continue;
     const n = FACE_N[f];
@@ -642,7 +707,7 @@ function showsAt(st, i, open, C, keep) {
       const a = (Math.floor(p / SHOW_GRID) + 0.5) / SHOW_GRID - 0.5, b2 = ((p % SHOW_GRID) + 0.5) / SHOW_GRID - 0.5;
       const px = fx + (ax === 1 ? b2 : ax === 2 ? a : 0), py = fy + (ax === 2 ? b2 : ax === 0 ? a : 0), pz = fz + (ax === 0 ? b2 : ax === 1 ? a : 0);
       const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
-      const b = lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L);
+      const b = blocker(st, i, px, py, pz, wx / L, wy / L, wz / L);
       if (b === -1) { clear++; continue; }
       most -= facing[f] / G;
       if (!keep) continue;
@@ -823,7 +888,13 @@ function aimList(st, c) {
   if (!L || L.view !== view || L.gen !== st.aimGen) {
     const set = st.exposed[c], n = set.size, idx = new Array(n), d = new Float64Array(n), cs = new Int32Array(n);
     let k = 0;
-    for (const i of set) { cs[k] = i; d[k] = aimDistance(st, i, frame); idx[k] = k; k++; }
+    // From the last view's order, which the next view's is close to (the sort is quick on it), and
+    // the same order whatever it starts from.
+    if (L && L.gen === st.aimGen) {
+      for (let q = L.head; q < L.cells.length && k < n; q++) { const i = L.cells[q]; if (set.has(i)) { cs[k] = i; d[k] = aimDistance(st, i, frame); idx[k] = k; k++; } }
+      for (const i of L.fresh) if (k < n && set.has(i)) { cs[k] = i; d[k] = aimDistance(st, i, frame); idx[k] = k; k++; }
+    }
+    if (k !== n) { k = 0; for (const i of set) { cs[k] = i; d[k] = aimDistance(st, i, frame); idx[k] = k; k++; } }
     idx.sort((a, b) => d[a] - d[b] || cs[a] - cs[b]);
     L = st.aimLists[c] = { view, gen: st.aimGen, cells: idx.map(q => cs[q]), dist: idx.map(q => d[q]), head: 0, fresh: [] };
     return L;
@@ -930,11 +1001,12 @@ function faceShows(st, i, f, C, need) {
   if (n[0] * ox + n[1] * oy + n[2] * oz <= FACE_FACING * Math.hypot(ox, oy, oz)) return false;
   const ax = n[0] ? 0 : n[1] ? 1 : 2;
   let clear = 0;
+  setHints(st, i, st.fBlock, st.fBlock ? st.slotOf[i] * F_KEEP : -1, st.fBlock ? kept(st.fN[st.slotOf[i]]) : 0);
   for (let q = 0; q < FACE_POINTS.length; q++) {
     const a = FACE_POINTS[q][0], b2 = FACE_POINTS[q][1];
     const px = fx + (ax === 1 ? b2 : ax === 2 ? a : 0), py = fy + (ax === 2 ? b2 : ax === 0 ? a : 0), pz = fz + (ax === 0 ? b2 : ax === 1 ? a : 0);
     const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
-    if (lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L) === -1 && ++clear >= need) return true;
+    if (blocker(st, i, px, py, pz, wx / L, wy / L, wz / L) === -1 && ++clear >= need) return true;
   }
   return false;
 }
@@ -966,14 +1038,15 @@ function* heights(st, by) {
 // The nearest view, [turn, height], from which an open face of a cube the crew wait for shows
 // with `need` of its points in clear sight, or, for `need` 0, from which the cube shows SHOW_MIN of
 // itself (shows()); null when none does. Every other height is tried, nearest first, and at each
-// every other step of the turn, nearest first, either way round, for SWING_CUBES of each colour's
-// cubes.
+// the middle of a step of the turn (viewStep()) every SWING_STEP x VIEW_STEP of the turn (every
+// other step on a sculpture of 64 steps a turn, every fourth on one of 128, so a finer step costs
+// the search no more), nearest first, either way round, for SWING_CUBES of each colour's cubes.
 function viewShowing(st, need) {
   const faces = waitedFaces(st, SWING_CUBES);
-  const here = Math.floor(st.yaw / VIEW_STEP), n = YAW_STEPS / VIEW_STEP;
+  const vs = viewStep(st), here = Math.floor(st.yaw / vs), n = YAW_STEPS / vs, by = (SWING_STEP * VIEW_STEP) / vs;
   for (const u of faces.length ? heights(st, SWING_STEP) : []) {
-    for (let k = 0; k < n / SWING_STEP; k++) {
-      const y = (((here + (k % 2 ? (k + 1) / 2 : -k / 2) * SWING_STEP) % n + n) % n) * VIEW_STEP + VIEW_STEP / 2;
+    for (let k = 0; k < n / by; k++) {
+      const y = (((here + (k % 2 ? (k + 1) / 2 : -k / 2) * by) % n + n) % n) * vs + vs / 2;
       const C = camAt(st, y, u);
       for (let q = 0; q < faces.length; q += 2) if (need ? faceShows(st, faces[q], faces[q + 1], C, need) : faces[q] !== faces[q - 2] && showsAt(st, faces[q], openFaces(st, faces[q]), C, false)) return [y, u];
     }

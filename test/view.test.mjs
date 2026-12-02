@@ -69,10 +69,12 @@ function play(n, seed, seconds, every) {
     if (!fresh.length) continue;
     const cam = screenCam(st, look.yaw, look.pitch), at = R.lookAt(st);
     const px = pixels(st, cam, at, 14, ASPECT, W, H), face = facePixels(cam, at, 14, H);
-    // How far the screen is from where the rules looked: the middle of the turning step while it turns.
-    const rules = R.yawRad(st.spin ? Math.floor(st.yaw / R.VIEW_STEP) * R.VIEW_STEP + R.VIEW_STEP / 2 : st.yaw);
+    // How far the screen is from where the rules looked: the middle of the turning step while it
+    // turns (R.viewStep(): finer on a bigger sculpture).
+    const vs = R.viewStep(st);
+    const rules = R.yawRad(st.spin ? Math.floor(st.yaw / vs) * vs + vs / 2 : st.yaw);
     const off = Math.hypot(V.wrapPi(look.yaw - rules), look.pitch - R.pitchRad(st.pitch));
-    for (const s of fresh) out.push({ ...s, tick: st.tick, off, share: (px.get(s.cell) || 0) / face });
+    for (const s of fresh) out.push({ ...s, tick: st.tick, off, step: vs, share: (px.get(s.cell) || 0) / face });
   }
   return out;
 }
@@ -87,14 +89,16 @@ test('every shot takes a cube that shows on the screen as drawn the moment it le
   for (const k of ['auto', 'auto 3x', 'fling', 'fling 3x']) assert.ok(kinds.has(k), `no shot was checked while ${k} (${[...kinds].join(', ')})`);
   assert.ok(shots.length >= 600, `only ${shots.length} shots were checked`);
   assert.ok(shots.some(s => s.swung), 'no shot was checked as the camera swung round for crew who wait');
-  // The rules look from the middle of each VIEW_STEP of the turn while it turns (js/logic.js), so a
-  // turning screen is up to half a step (2.8 degrees) and one tick's turn from where they looked, and
-  // a cube they saw only as a sliver through a gap may not show from there. Nothing else may part
-  // them: not the screen trailing the turn, not a swing the screen had not reached.
-  const STEP = R.yawRad(R.VIEW_STEP / 2 + R.TURN) + 1e-6;
+  // The rules look from the middle of each step of the turn while it turns (R.viewStep(), js/logic.js:
+  // VIEW_STEP, or finer on a bigger sculpture), so a turning screen is up to half a step (2.8 degrees
+  // at VIEW_STEP) and one tick's turn from where they looked, and a cube they saw only as a sliver
+  // through a gap may not show from there. Nothing else may part them: not the screen trailing the
+  // turn, not a swing the screen had not reached.
+  const STEP = s => R.yawRad(s.step / 2 + R.TURN) + 1e-6;
   const name = s => `${s.level} tick ${s.tick}: cube ${s.cell} (${s.hand}${s.speed > 1 ? ', 3x' : ''}, the screen ${(s.off * 180 / Math.PI).toFixed(1)} degrees from the rules' view)`;
   const hidden = shots.filter(s => !(s.share > 0));
-  assert.deepEqual(hidden.filter(s => s.off > STEP).map(name), [], `shots on a cube the screen did not show, the screen apart from the rules' view`);
+  assert.ok(shots.every(s => s.step <= R.VIEW_STEP), 'a step of the turn wider than VIEW_STEP');
+  assert.deepEqual(hidden.filter(s => s.off > STEP(s)).map(name), [], `shots on a cube the screen did not show, the screen apart from the rules' view`);
   assert.ok(hidden.length <= shots.length / 100, `${hidden.length} of ${shots.length} shots took a cube the screen did not show: ${hidden.slice(0, 5).map(name).join('; ')}`);
 });
 
