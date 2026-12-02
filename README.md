@@ -89,8 +89,9 @@ It is one per level and set by the level, not picked, and an unused one does not
 level stays one puzzle with one known tool, and nothing piles up to make a later level easy. Out of
 room with an extra pad or a lift left, the button glows and the message offers it next to undo.
 Using it is a move like a send: undo takes it back (the power-up comes back too), and a saved attempt
-plays it again (`usePower()` and `Attempt.power()` in `js/logic.js`). Three levels are built around
-theirs (`needs` in `js/levels.js`: 12, the submarine, 16, the hourglass, and 20, the atom): a player
+plays it again (`usePower()` and `Attempt.power()` in `js/logic.js`). One level is built around
+its own (`needs` in `js/levels.js`: 20, the atom; the submarine, jellyfish, hourglass and pagoda keep
+their first size and tuning until their bigger sculptures reach their bands): a player
 who reads the forecast but never uses the power-up wins at most 15% of plays, one who uses it well
 wins inside the level's band on the curve, and the planning player still finds a win without it, so
 no level is ever impossible without its power-up.
@@ -269,7 +270,8 @@ before it, except a level whose band sits wholly above the one before (the breat
 undos stay at most 3 up to level 12 and at most 6 after, and from one level to the next rise by at
 most 4 and fall by at most 1 (the breather left out). The median jumps from 0 to a level's full
 depth once the follower wins less than half the time, which is why one level may rise by 3 at once
-(the hourglass, level 16, at 3; then 4 and 5).
+(the space station, level 15, at 3; then 3, 4, 4 and 6). The hourglass, which needs no undo at its
+first size, comes before it, as level 14.
 `curveMisses()` in `tools/players.mjs` checks it all; the tests and the deal picker both use it.
 
 Since a crew member can hit its colour from any side, a colour all on the outside never makes
