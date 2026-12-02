@@ -1,0 +1,189 @@
+// The view on the screen, frame by frame: where js/render.js shows the sculpture turned (yaw) and the
+// camera tilted (pitch), in radians. The crew hit only what the camera sees, so the view is part of
+// the board (st.yaw, st.pitch and st.spin in js/logic.js), and every cube a crew member shoots at
+// must show on the screen as drawn at that moment (test/view.test.mjs, tools/screen-check.mjs).
+//
+// `look.hand` says who has the view:
+//   'drag'  a finger or the mouse turns and tilts it (js/main.js moves look.yaw and look.pitch);
+//   'fling' let go while still moving: it turns on, slowing, at look.vy and look.vp;
+//   'rest'  it stays still for REST seconds;
+//   'ramp'  the board takes the view and the sculpture's own turn comes back, one step every other tick;
+//   'auto'  it turns on its own, as the rules turn it.
+// While the player has it (drag, fling, rest) the board takes the view on the screen before every
+// tick (beforeTick), so the rules look from where the screen shows it. Otherwise the screen shows the
+// board's own view, turning between two ticks as the rules will turn it (boardFrame); a jump of the
+// board's view (the camera swinging round for crew who wait, a step of its height) glides on the
+// screen instead (afterTick), and nothing else lags behind the board.
+import * as R from './logic.js';
+
+export const FLING = 2.4;    // the fastest turn a flick leaves, radians a second
+export const REST = 0.9;     // seconds the sculpture stays still after a drag before turning on its own
+export const YAW_FOLLOW = 8; // turning steps (0.7 degrees) the hand moves before the board takes the new view
+export const GLIDE = 12;     // a jump of the board's view closes on the screen at this rate (about 0.2 s)
+
+export const wrapPi = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
+export const tilted = p => Math.max(R.PITCH_MIN, Math.min(R.PITCH_MAX, p));
+export const newLook = () => ({ yaw: R.yawRad(R.START_YAW), pitch: R.pitchRad(R.START_PITCH), hand: 'auto', vy: 0, vp: 0, rest: 0, gy: 0, gp: 0 });
+
+// The finger (js/main.js passes its moves on): down takes the view, a move turns and tilts it, and
+// letting go leaves it turning at the finger's speed (at most FLING), or still.
+export const TURN_PX = 0.011; // radians of turn per pixel dragged sideways
+export const TILT_PX = 0.007; // radians of tilt per pixel dragged up or down
+export function grab(look) { look.hand = 'drag'; look.vy = look.vp = 0; look.gy = look.gp = undefined; look.to = null; }
+export function drag(look, dx, dy) {
+  look.yaw += dx * TURN_PX;
+  look.pitch = tilted(look.pitch + dy * TILT_PX);
+}
+export function letGo(look, vy, vp) {
+  look.vy = Math.max(-FLING, Math.min(FLING, vy));
+  look.vp = Math.max(-FLING / 2, Math.min(FLING / 2, vp));
+  look.hand = Math.abs(look.vy) > 0.04 || Math.abs(look.vp) > 0.04 ? 'fling' : 'rest';
+  look.rest = REST;
+}
+
+// The player's own motion this frame, before the rules tick: a flick turning on and slowing, then
+// the rest; after the rest, while a level is being played, the board takes the view and the
+// sculpture's own turn comes back (ramp).
+export function handFrame(look, dt, att, playing) {
+  if (look.hand === 'fling') {
+    look.yaw += look.vy * dt;
+    look.pitch = tilted(look.pitch + look.vp * dt);
+    const k = Math.pow(0.03, dt);
+    look.vy *= k; look.vp *= k;
+    if (Math.abs(look.vy) < 0.04 && Math.abs(look.vp) < 0.04) { look.hand = 'rest'; look.rest = REST; }
+  } else if (look.hand === 'rest') {
+    look.rest -= dt;
+    if (look.rest <= 0) {
+      if (playing) { // the board takes the view to its nearest step, and the screen glides the rest of the way: the gap is taken here, as a tick in this frame (afterTick) comes before boardFrame
+        att.view(R.yawUnits(look.yaw), R.pitchUnits(look.pitch), 0); look.hand = 'ramp';
+        const st = att.board;
+        look.gy = wrapPi(look.yaw - R.yawRad(st.yaw)); look.gp = look.pitch - R.pitchRad(st.pitch);
+      }
+      else { // between levels and out of room nothing ticks to take the view; out of room, an undo still keeps the height the player tilted the camera to (js/main.js undo, keepView)
+        att.board.home = R.pitchUnits(look.pitch); look.hand = 'auto';
+      }
+    }
+  }
+}
+
+// Before each tick: while the player has the sculpture (dragging, a flick, the rest after it), the
+// board takes their view, as far as the rules can tell (the sculpture's turning step, the camera's
+// height, standing still), and `at`, where a finger aims (null with none); after the rest the
+// sculpture's own turn comes back one step every other tick. A view set is also the height the
+// camera comes back to (R.setView), so while the camera has swung away for crew who wait the turn
+// waits too, and the camera still comes back to the height the player left it at.
+export function beforeTick(look, att, at = null) {
+  const st = att.board;
+  if (look.hand === 'auto') return;
+  if (look.hand === 'ramp') {
+    if (st.spin >= R.TURN) { look.hand = 'auto'; return; }
+    if (st.tick % 2 === 0 && look.rampAt !== st.tick && st.pitch === st.home) { look.rampAt = st.tick; att.view(st.yaw, st.pitch, st.spin + 1); } // once a tick, however often it is asked (swingFirst)
+    return;
+  }
+  // Held, the rules look from exactly where the sculpture stands, so the board follows the hand to
+  // within YAW_FOLLOW steps (under a degree), not every step, to keep the saved views few.
+  const y = R.yawUnits(look.yaw), p = R.pitchUnits(look.pitch);
+  const dy = Math.abs(((y - st.yaw + R.YAW_STEPS / 2) % R.YAW_STEPS + R.YAW_STEPS) % R.YAW_STEPS - R.YAW_STEPS / 2);
+  if (st.spin || p !== st.pitch || dy >= YAW_FOLLOW || !sameAim(st.aimAt, at)) att.view(y, p, 0, at);
+}
+const sameAim = (a, b) => (!a && !b) || (!!a && !!b && a[0] === b[0] && a[1] === b[1]);
+
+// The board's view before a tick, for afterTick.
+export const viewOf = st => ({ yaw: st.yaw, pitch: st.pitch, spin: st.hold > 0 ? 0 : st.spin });
+
+// Before a tick in which the camera will swing round for crew who wait (R.swingNext): the screen
+// glides there first, over SWING_GLIDE seconds, and the tick waits until it has arrived (true while
+// it waits), so the cube the swing is for shows when its shot leaves. Before, the shot left as the
+// screen began to glide, and at 3x the cube popped before the screen got there (8nov: "when i let it
+// go it starts spinning and breaking blocks i can't see": crew who waited while the player held the
+// sculpture swing the camera the moment it turns again). The rules are the same either way; only
+// the moment the tick runs waits. What the swing will be is asked once for each state of the board.
+export const SWING_GLIDE = 0.25;
+export function swingFirst(look, st) {
+  if (look.hand !== 'auto' && look.hand !== 'ramp') { look.to = null; return false; }
+  let v = null;
+  if (st.quiet >= R.SEEK && st.spin && !(st.hold > 0)) { // only then can the next tick swing (R.swingNext)
+    const key = `${st.tick} ${st.rev} ${st.yaw} ${st.pitch} ${st.spin} ${st.quiet} ${st.slots.map(s => (s ? `${s.id}.${s.count}.${s.land}` : '')).join()}`;
+    if (look.aheadKey !== key) { look.aheadKey = key; look.ahead = R.swingNext(st); }
+    v = look.ahead;
+  }
+  if (!v) {
+    if (look.to) { look.gy = wrapPi(look.yaw - R.yawRad(st.yaw + st.spin)); look.gp = look.pitch - R.pitchRad(st.pitch); look.to = null; } // glide back
+    return false;
+  }
+  const yaw = R.yawRad(v[0]), pitch = R.pitchRad(v[1]);
+  if (!look.to || look.to.yaw !== yaw || look.to.pitch !== pitch) look.to = { yaw, pitch, y0: look.yaw, p0: look.pitch, t: 0 };
+  return look.to.t < SWING_GLIDE;
+}
+
+// After a tick: where the board's view went other than by its own turn (a step of the camera's
+// height, a swing the screen did not glide to first), the screen glides there instead of jumping:
+// the jump goes into the gap (look.gy, look.gp) that boardFrame closes. The turn itself never lags
+// (8nov: an eased follow trailed the turn by its speed over GLIDE, 2 degrees at 1x and 6 at 3x, so
+// crew shot cubes the screen did not show yet).
+export function afterTick(look, was, st) {
+  if (look.hand !== 'auto' && look.hand !== 'ramp') return;
+  if (look.to) { // the swing the screen glided to first: it is there
+    look.gy = wrapPi(look.yaw - R.yawRad(st.yaw)); look.gp = look.pitch - R.pitchRad(st.pitch);
+    look.to = null;
+    return;
+  }
+  const jump = ((st.yaw - R.turned(was.yaw, was.spin) + R.YAW_STEPS / 2) % R.YAW_STEPS + R.YAW_STEPS) % R.YAW_STEPS - R.YAW_STEPS / 2;
+  look.gy = (look.gy || 0) - R.yawRad(jump);
+  look.gp = (look.gp || 0) - (R.pitchRad(st.pitch) - R.pitchRad(was.pitch));
+}
+
+// After the ticks of this frame: where the screen shows the sculpture. Playing, the board's own
+// view, as far as it has turned between two ticks (`phase`, 0 to 1), plus what is left of a jump's
+// glide, or the glide to a swing the next tick waits for. Between levels and when out of room
+// nothing ticks, and it just turns.
+export function boardFrame(look, dt, st, playing, phase, tickSeconds) {
+  if (look.hand === 'drag' || look.hand === 'fling' || look.hand === 'rest') return;
+  if (playing && st && look.to) {
+    const g = look.to;
+    g.t += dt;
+    const e = Math.min(1, g.t / SWING_GLIDE), ease = e * e * (3 - 2 * e);
+    look.yaw = g.y0 + wrapPi(g.yaw - g.y0) * ease;
+    look.pitch = g.p0 + (g.pitch - g.p0) * ease;
+  } else if (playing && st) {
+    const wantY = R.yawRad(st.yaw + (st.hold > 0 ? 0 : st.spin) * phase), wantP = R.pitchRad(st.pitch);
+    if (look.gy === undefined) { look.gy = wrapPi(look.yaw - wantY); look.gp = look.pitch - wantP; } // the board has just taken the view
+    const k = Math.exp(-dt * GLIDE);
+    look.gy *= k; look.gp *= k;
+    if (Math.abs(look.gy) < 1e-4) look.gy = 0;
+    if (Math.abs(look.gp) < 1e-4) look.gp = 0;
+    look.yaw = wantY + look.gy;
+    look.pitch = wantP + look.gp;
+  } else {
+    if (look.hand === 'ramp') look.hand = 'auto';
+    look.gy = look.gp = undefined; look.to = null;
+    look.yaw += (R.yawRad(R.TURN) / tickSeconds) * dt;
+  }
+}
+
+// The screen shows the board's view exactly, as it is now (a level's start, a level coming back;
+// an undo keeps the screen's view instead, keepView). What swingFirst and the ramp kept was for the
+// board before: another level can start the same, to the tick (5 and 10, 8 and 14).
+export function settleOn(look, st) {
+  look.yaw = R.yawRad(st.yaw); look.pitch = R.pitchRad(st.pitch);
+  look.gy = look.gp = 0; look.to = null;
+  look.aheadKey = look.rampAt = undefined;
+}
+
+// An undo: the board from before the send takes the view on the screen now, so the view does not
+// jump back, and the screen glides the rest of the way to the board's view, as after a flick
+// (handFrame). Turning on its own, it takes the height the player left the camera at (`home`, the
+// board's before the undo), not one the camera swung to for crew who wait: the board is held there
+// first, so a swing from before the send is forgotten (R.setView) and the camera comes back to that
+// height for good, then it turns. What swingFirst and the ramp kept was for the board before, as in
+// settleOn.
+export function keepView(look, att, home) {
+  if (look.hand === 'ramp') look.hand = 'auto';
+  const auto = look.hand === 'auto';
+  const y = R.yawUnits(look.yaw), p = auto ? home : R.pitchUnits(look.pitch);
+  att.view(y, p, 0);
+  if (auto) att.view(y, p, R.TURN);
+  const st = att.board;
+  look.gy = wrapPi(look.yaw - R.yawRad(st.yaw)); look.gp = look.pitch - R.pitchRad(st.pitch); look.to = null;
+  look.aheadKey = look.rampAt = undefined;
+}

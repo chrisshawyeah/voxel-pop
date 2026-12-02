@@ -38,7 +38,9 @@ export class Sound {
       this.master.gain.value = this._on ? VOLUME : 0;
       this.master.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    // Not only 'suspended': iOS leaves a context 'interrupted' after a call or the lock screen, and
+    // until it runs no note ends and lets go. A refused start waits for the next tap, and is no error.
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
 
   tone(freq, dur, { type = 'sine', vol = 0.3, slide = 0, delay = 0 } = {}) {
@@ -53,6 +55,9 @@ export class Sound {
     g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g).connect(this.master);
+    // A finished note lets go of the master: Safari keeps nodes still connected, and a session makes
+    // thousands of notes (up to 9 pops a second).
+    o.onended = () => { o.disconnect(); g.disconnect(); };
     o.start(t);
     o.stop(t + dur + 0.02);
   }
