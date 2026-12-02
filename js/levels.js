@@ -10,7 +10,7 @@ import { makeBoard, cloneBoard, removeCube, revealLone, START_SLOTS, RULES, FLIG
 //   cols    how many lines of crew wait at the bottom (2 to 5 fit a phone)
 //   pads    how many launch pads (2 to 5 fit a phone). Fewer pads is much harder.
 //   scale   how big the sculpture is built: 1 as drawn in js/models.js, 2 twice as many cubes
-//           across (eight times the cubes). The levels grow from about 1,100 cubes to 13,000.
+//           across (eight times the cubes). The levels grow from about 1,100 cubes to 7,500 (the atom at 2.04).
 //   power   the power-up the level gives, to use once (js/logic.js usePower): 'pad' one more pad
 //           for the rest of the level, 'swap' the front crew of a line trades places with the one
 //           behind it, 'lift' a crew member on a pad goes back to the front of its line. One per
