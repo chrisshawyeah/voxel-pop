@@ -14,7 +14,8 @@ import { pixels, facePixels } from '../tools/sight.mjs';
 import { checkTraps, findTraps } from '../tools/traps.mjs';
 import { LEVELS, buildLevel, dealLevel, levelPrint, levelShape, rng } from '../js/levels.js';
 import { MODELS } from '../js/models.js';
-import { plan, greedy, greedyCheck, hastyCheck, hastyGreedy, lineHolds, playLine, onClock, earlyParks, forecastFirst, backtrack, forecastCheck, hastyForecastCheck, backtrackCheck, powerCheck, curveChecks, firingTime, curveMisses, GAPS, LAND, GREEDY_PLAYS, PARK_MIN } from '../tools/players.mjs';
+import { plan, greedy, greedyCheck, hastyCheck, hastyGreedy, lineHolds, playLine, onClock, earlyParks, forecastFirst, backtrack, forecastCheck, hastyForecastCheck, backtrackCheck, powerCheck, curveChecks, firingTime, curveMisses, GAPS, LAND, GREEDY_PLAYS, PARK_MIN,
+  humanMisses } from '../tools/players.mjs';
 
 const at = (m, x, y, z) => x + m.sx * (y + m.sy * z);
 const solid = (n, color = 1) => ({ sx: n, sy: n, sz: n, cells: new Uint8Array(n * n * n).fill(color), palette: ['#f00', '#0f0', '#00f'] });
@@ -1342,6 +1343,17 @@ for (let n = 0; n < LEVELS.length; n++) {
     const own = curveMisses(LEVELS, measured).filter(x => x.n === n && x.k === n).map(x => x.text);
     assert.deepEqual(own, [], own.join('; '));
     assert.ok(back.rate >= fc.rate, 'undo never makes the forecast follower worse');
+    // A person (tools/players.mjs human): the median tries with the power-up inside the level's
+    // `tries`, and on a level built around it, rarely a win without it (`unaided`).
+    const { human, unaided, strands } = m;
+    console.log(`  L${n + 1} ${def.name}: a person using the ${def.power} wins ${human.rate}% within 10 tries, ${human.first}% on the first, median ${human.tries ?? 'over 10'} tries (band ${def.tries.join('-')}), ${human.undos ?? '-'} undos; never using it ${unaided.rate}%${def.unaided ? ` (band ${def.unaided.join('-')}%)` : ''}, median ${unaided.tries ?? 'over 10'} tries; strands: line ${strands.line.length}, solution ${strands.solution.length}, greedy ${strands.greedy}, person ${strands.human}+${strands.unaided}`);
+    const people = humanMisses(def, human, unaided).text;
+    assert.deepEqual(people, [], people.join('; '));
+    // The no-stranding rule (tools/players.mjs strandOf): no send in any of these plays leaves a crew
+    // member waiting after more than three quarters of its count showed.
+    assert.deepEqual(strands.line, [], 'the planning player\'s line strands a crew member');
+    assert.deepEqual(strands.solution, [], 'the solution strands a crew member');
+    assert.equal(strands.greedy + strands.human + strands.unaided, 0, `sends strand a crew member: ${strands.greedy} in the greedy plays, ${strands.human + strands.unaided} in a person's`);
   });
 }
 
