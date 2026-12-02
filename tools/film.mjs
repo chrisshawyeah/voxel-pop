@@ -99,8 +99,8 @@ try {
     // stage and the effects draw only in a frame: a picture first would show the last one before).
     const film = async (frames, every, clip, stop = null) => {
       for (let k = 0; k < frames; k++) {
-        if (stop && await page.evaluate(stop)) break;
         await step(1);
+        if (stop && await page.evaluate(stop)) break; // after the frame that got there: no picture of it
         await page.evaluate(() => window.__hold());
         if (k % every === 0) await page.screenshot({ path: join(dir, `${String(shot++).padStart(4, '0')}.png`), clip, timeout: 180000 });
       }

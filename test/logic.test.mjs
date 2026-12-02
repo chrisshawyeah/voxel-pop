@@ -1482,7 +1482,7 @@ test('under every level nothing moves or is drawn, and no confetti piles up behi
   const ending = new Function('env', `
     let state = 'play', clearedMask = 0, allCleared = 0, cleanMask = 0, partyTimer = 0;
     const gen = 1, ALL = 3, DONE_KEY = 'd', CLEARED_KEY = 'c', SAVE_KEY = 's', LEVELS = [{}, {}];
-    const noop = () => {}, store = { set: noop }, sound = { allClear: noop }, say = noop, $ = () => ({}), bit = n => 2 ** n;
+    const noop = () => {}, store = { set: noop }, sound = { allClear: noop }, say = noop, $ = () => ({}), bit = n => 2 ** n, showPower = noop;
     const fx = { party: () => env.parties++ }, stage = { finale: noop };
     const setTimeout = fn => { env.later = fn; return 1; };
     const levelsBox = { get open() { return env.open; } }, document = { get visibilityState() { return env.hidden ? 'hidden' : 'visible'; } };

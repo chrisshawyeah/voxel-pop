@@ -1295,21 +1295,26 @@ function sayWon(text, stars, newBest) {
   juice.count(b.querySelector('.t1 b'), cubes, 800, 750); // as its tile lands (css/game.css .tile)
   for (let k = 0; k < stars; k++) sound.star(k);
   // Sparkles off each lit star as it lands (css/game.css: they pop in 0.25 s apart), drawn in the
-  // card itself: it stands over the effects canvas (#fx), which would hide them.
-  if (!calm()) b.querySelectorAll('.stars svg.on').forEach((svg, k) => {
-    const x = svg.offsetLeft + svg.offsetWidth / 2, y = svg.offsetTop + svg.offsetHeight / 2;
+  // card itself: it stands over the effects canvas (#fx), which would hide them. Where the star is
+  // in its row is read as it lands (an svg has no offsetLeft), undoing the card's own scale then.
+  const g = gen;
+  if (!calm()) b.querySelectorAll('.stars svg.on').forEach((svg, k) => setTimeout(() => {
+    if (g !== gen) return;
+    const row = svg.parentElement, box = row.getBoundingClientRect(), r = svg.getBoundingClientRect();
+    const sc = box.width / (row.offsetWidth || box.width) || 1;
+    const x = (r.left - box.left + r.width / 2) / sc, y = (r.top - box.top + r.height / 2) / sc;
     for (let j = 0; j < 7; j++) {
       const spark = document.createElement('i'), a = (j / 7) * 2 * Math.PI + Math.random() * 0.5, d = 34 + Math.random() * 24;
       spark.className = 'spark';
-      spark.style.left = `${x}px`; spark.style.top = `${y}px`;
-      svg.parentElement.append(spark);
+      spark.style.left = `${x.toFixed(1)}px`; spark.style.top = `${y.toFixed(1)}px`;
+      row.append(spark);
       spark.animate([
         { transform: 'translate(0, 0) scale(0.4)', opacity: 1 },
         { transform: `translate(${(Math.cos(a) * d).toFixed(1)}px, ${(Math.sin(a) * d - 10).toFixed(1)}px) scale(1) rotate(90deg)`, opacity: 1, offset: 0.5 },
         { transform: `translate(${(Math.cos(a) * d * 1.3).toFixed(1)}px, ${(Math.sin(a) * d * 1.3 + 8).toFixed(1)}px) scale(0.2) rotate(180deg)`, opacity: 0 },
-      ], { duration: 600, delay: 420 + k * 250, easing: 'ease-out' }).onfinish = () => spark.remove(); // unseen before and after (css: opacity 0)
+      ], { duration: 600, easing: 'ease-out' }).onfinish = () => spark.remove(); // unseen after (css: opacity 0)
     }
-  });
+  }, 420 + k * 250));
 }
 
 function say(text, ms) {
