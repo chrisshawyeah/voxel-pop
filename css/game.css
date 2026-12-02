@@ -131,6 +131,16 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 /* out of room: the message bounces up into place */
 .banner.jam { animation: jam-in 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both; background: #d93a52; border: 3px solid var(--ink); box-shadow: 0 5px 0 var(--ink); }
 @keyframes jam-in { from { transform: translate(-50%, 40px) scale(0.7); opacity: 0; } }
+/* behind the win's card: soft rays of light turning slowly, fading out at their ends */
+.rays {
+  position: absolute; left: 50%; top: 46%; z-index: 19; width: 560px; height: 560px; margin: -280px 0 0 -280px; pointer-events: none;
+  background: repeating-conic-gradient(rgba(255, 255, 255, 0.5) 0 9deg, rgba(255, 255, 255, 0) 9deg 22.5deg);
+  -webkit-mask: radial-gradient(circle, #000 18%, transparent 68%); mask: radial-gradient(circle, #000 18%, transparent 68%);
+  animation: rays-in 0.5s ease-out both, rays-turn 9s linear infinite;
+}
+.rays[hidden] { display: none; }
+@keyframes rays-in { from { opacity: 0; scale: 0.4; } }
+@keyframes rays-turn { to { rotate: 1turn; } }
 /* a white flash over the stage as a level is won (js/main.js win()) */
 .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 /* the level's card as it starts (js/juice.js intro()): its number in a pill over its name, below the
@@ -441,7 +451,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
   .crew.egg .n { bottom: 8px; font-size: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .loading i, .ending, .banner .stars svg, .banner .best, .banner.win, .banner.jam, .banner .tile, .pad.stuck .crew .body, .pad.stuck .crew::before,
+  .loading i, .ending, .banner .stars svg, .banner .best, .banner.win, .banner.jam, .banner .tile, .pad.stuck .crew .body, .pad.stuck .crew::before, .rays,
   .col .front .crew.ready .body, .col .front .crew .eyes i, .pad .crew .eyes i { animation: none; }
   .progress i, .crew .body { transition: none; }
 }

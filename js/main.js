@@ -1204,6 +1204,7 @@ function sayWon(text, stars, newBest) {
   b.setAttribute('aria-label', `${text}. ${stars} star${stars > 1 ? 's' : ''}${newBest ? ', a new best' : ''}`);
   b.classList.add('win');
   b.hidden = false;
+  $('rays').hidden = false; // a slow burst of light turning behind the card (css/game.css .rays)
   juice.count(b.querySelector('.t1 b'), cubes, 800, 1000); // as its tile lands (css/game.css .tile)
   for (let k = 0; k < stars; k++) sound.star(k);
   // Sparkles off each lit star as it lands (css/game.css: they pop in 0.25 s apart).
@@ -1219,6 +1220,7 @@ function say(text, ms) {
   const b = $('banner');
   clearTimeout(bannerTimer);
   b.classList.remove('win', 'jam'); b.removeAttribute('aria-label');
+  $('rays').hidden = true;
   if (!text) { b.hidden = true; return; }
   b.textContent = text;
   b.hidden = false;
