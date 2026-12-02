@@ -119,6 +119,9 @@ const juice = new Juice({ stage: $('gl'), word: $('combo'), intro: $('intro') })
 let fullOf = new Map();
 let passed = 0; // how many of the progress marks (half, three quarters) this board has passed
 
+// Only the cube a drawn ball lands on bursts into chips (js/fx.js BALL_GAP; 19dec): the others swell
+// and pop, as the shooters' cubes do, so a big sculpture's hundreds of pops a second stay a few bursts.
+const bursts = new Set();
 let L, att, st, gen = 0, state = 'play', jamClock = 0, winClock = 0, bannerTimer = 0, partyTimer = 0, clock = 0;
 let padEls = [], fronts = [];
 let previewOf = -1;          // the line whose preview is open, -1 when none
@@ -236,7 +239,7 @@ function start(n, fresh = false) {
   if (att && n !== current) saveAttempt(); // the level being left is kept as it is now
   if (fresh) forgetAttempt(n);
   if (newBuild && reloadAt(n)) return; // a level boundary: the new version loads now (and nothing more is saved)
-  gen++;
+  gen++; bursts.clear();
   current = n;
   syncAddress(store.set(SAVE_KEY, current) && store.get(SAVE_KEY) === String(current));
   L = buildLevel(current); // a fresh copy of the level, dealt once and kept (js/levels.js)
@@ -252,6 +255,7 @@ function start(n, fresh = false) {
   lessonBreak();
   showBoard(!(back instanceof R.Attempt));
   lookAtBoard();
+  setLens(1, 0, 0); // every level opens at the whole sculpture
   if (back === 'changed') say('Level changed. Restarted.', 2500);
   else say('', 0);
   juice.resetCombo(true); juice.stopCounters();
@@ -1001,7 +1005,7 @@ function undo() {
   sound.unlock();
   const home = st.home; // the height the player left the camera at, kept through the undo (V.keepView)
   att.undo(); // counts it: a win after this is not a clean clear
-  gen++;
+  gen++; bursts.clear();
   state = 'play'; jamClock = 0; winClock = 0; clock = 0;
   st = att.board;
   V.keepView(look, att, home); // the board from before the send keeps the view on the screen now
@@ -1054,9 +1058,9 @@ function tick(dt) {
 function shotFor(f) {
   const r = padRect(f.slot);
   const b = st, g = gen;
-  fx.shoot(r.left + r.width / 2, r.top + 6, st.palette[f.color], () => stage.screen(f.cell),
+  if (fx.shoot(r.left + r.width / 2, r.top + 6, st.palette[f.color], () => stage.screen(f.cell),
     () => (g !== gen ? 1 : (b.tick + clock / FIRE_GAP - f.from) / (f.at - f.from)),
-    () => { if (g === gen) stage.flash(f.cell); });
+    () => { if (g === gen) stage.flash(f.cell); })) bursts.add(f.cell);
 }
 
 // A shot has left a pad for its cube. The cube is taken now and goes when the rules land the shot.
@@ -1114,11 +1118,13 @@ function leave(slot) {
 // dealt level never needs that last part: its crew carry exactly as many shots as their colour
 // has cubes).
 function afterHit(landed, gone) {
-  for (const cell of landed) stage.hit(cell, landed.length);
-  // A cartoon star where the first few land (the effects layer takes at most a few a frame).
-  for (let k = 0; k < Math.min(3, landed.length); k++) {
-    const p = stage.screen(landed[k]);
-    if (p) fx.hit(p.x, p.y, st.palette[L.model.cells[landed[k]] - 1]);
+  // Only the cube a drawn ball lands on bursts (chips, puff and two sparks); the rest swell and pop
+  // (19dec: a big volley lands dozens a tick, and sparks on each made a cloud over the cubes).
+  for (const cell of landed) {
+    const drawn = bursts.delete(cell);
+    stage.hit(cell, landed.length, drawn);
+    const p = drawn && stage.screen(cell);
+    if (p) fx.hit(p.x, p.y, st.palette[L.model.cells[cell] - 1]);
   }
   sound.pop(); buzz.tick(110);
   progress();
@@ -1179,6 +1185,7 @@ function win() {
   const stars = starsFor(att.undos), newBest = stars > bestStars[current];
   if (newBest) { bestStars[current] = stars; store.set(STARS_KEY, bestStars.join('')); }
   showStar();
+  fitLens(300); // the whole sculpture as the card rises
   stage.finale(); fx.party(); buzz.tick(0);
   // A white flash over the stage and a shake as the last cube goes.
   juice.shake(8, 420);
@@ -1306,7 +1313,9 @@ function frame(now) {
   if (state === 'play' && stageReady && !levelsBox.open) tick(dt); // the rules wait while every level shows
   if (!levelsBox.open) { // and the page covers the whole game, so nothing under it moves or is drawn
     showView(dt);
+    lensFrame(dt);
     stage.update(dt);
+    fx.cube = stage.cubePx || 8; // what fx draws over the sculpture is sized from one cube (19dec)
     fx.update(dt);
   }
   requestAnimationFrame(frame);
@@ -1503,23 +1512,101 @@ function showView(dt) {
   stage.setView(look.yaw, look.pitch);
 }
 
+// The pinch (19dec, prototype): two fingers zoom in and out about the point between them, and
+// moving them together pans; it follows the fingers exactly and stops dead at both ends, from the
+// whole sculpture (1 time) to where a cube shows 36 px (at least 1.5 and at most 5 times). One
+// finger turns and tilts as before, by less the more it is zoomed, so the cubes under it keep up.
+// A second finger ends a drag where it is (no fling); after a pinch nothing turns until every
+// finger is up. The rules do not know the zoom yet (the design's lens in js/logic.js comes with
+// the build): the crew still aim at the whole sculpture.
+const lens = { zoom: 1, panX: 0, panY: 0, ease: null };
+const ZOOM_CUBE = 36; // px a cube may grow to at the largest zoom (the references' 9.2 % of the width)
+function zoomMax() {
+  const at1 = (stage.cubePx || 8) / Math.max(1, stage.zoom || 1);
+  return Math.max(1.5, Math.min(5, ZOOM_CUBE / at1)); // 5 times at most: the references reach 5.1 (1.84 % to 9.4 % of the width)
+}
+// Window centre `pan` (parts of the stage from its middle) kept inside the 1-time frame.
+const panIn = (pan, z) => Math.max(-(0.5 - 0.5 / z), Math.min(0.5 - 0.5 / z, pan));
+function setLens(z, px, py) {
+  lens.zoom = Math.max(1, Math.min(zoomMax(), z));
+  lens.panX = panIn(px, lens.zoom); lens.panY = panIn(py, lens.zoom);
+  lens.ease = null;
+  showFit();
+}
+// Back to the whole sculpture over `ms`.
+function fitLens(ms = 250) {
+  if (lens.zoom <= 1.001 && !lens.panX && !lens.panY) return setLens(1, 0, 0);
+  if (calm() || ms <= 0) return setLens(1, 0, 0);
+  lens.ease = { t: 0, ms, z0: lens.zoom, x0: lens.panX, y0: lens.panY };
+}
+function lensFrame(dt) {
+  const e = lens.ease;
+  if (e) {
+    e.t += dt * 1000;
+    const k = Math.min(1, e.t / e.ms), q = 1 - (1 - k) ** 3;
+    lens.zoom = e.z0 + (1 - e.z0) * q; lens.panX = e.x0 * (1 - q); lens.panY = e.y0 * (1 - q);
+    if (k >= 1) { lens.ease = null; lens.zoom = 1; lens.panX = lens.panY = 0; }
+    showFit();
+  }
+  stage.zoom = lens.zoom; stage.panX = lens.panX; stage.panY = lens.panY;
+}
+function showFit() { $('fit').hidden = !(lens.zoom > 1.05) || !!lens.ease; }
+// A point on the stage (page px) in parts of the 1-time frame, from its middle.
+function frameAt(x, y, r) {
+  return [lens.panX + ((x - r.left) / r.width - 0.5) / lens.zoom, lens.panY + ((y - r.top) / r.height - 0.5) / lens.zoom];
+}
+// Zoom by `k` about page point (x, y): the point under it stays under it.
+function zoomAbout(k, x, y) {
+  const r = $('gl').getBoundingClientRect();
+  const [fx0, fy0] = frameAt(x, y, r);
+  const z = Math.max(1, Math.min(zoomMax(), lens.zoom * k));
+  setLens(z, fx0 - ((x - r.left) / r.width - 0.5) / z, fy0 - ((y - r.top) / r.height - 0.5) / z);
+}
+$('fit').addEventListener('click', () => fitLens(250));
+
 {
   const cv = $('gl');
+  const fingers = new Map(); // pointer id -> { x, y }
   let finger = null, lastX = 0, lastY = 0, lastT = 0, vy = 0, vp = 0;
+  let pinch = null;  // { d0, z0, fx, fy }: the spread and zoom it started at, and the frame point between the fingers
+  let after = false; // a pinch ended: nothing turns until every finger is up
+  const two = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
   cv.addEventListener('pointerdown', e => {
     sound.unlock();
-    if (finger !== null) return; // one finger turns it; a second does nothing
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    cv.setPointerCapture(e.pointerId);
+    if (fingers.size === 2) {
+      // The drag ends where it is, with no fling, and the pinch starts.
+      if (finger !== null && look.hand === 'drag') V.letGo(look, 0, 0);
+      finger = null;
+      const { d, mx, my } = two();
+      const [fx0, fy0] = frameAt(mx, my, cv.getBoundingClientRect());
+      pinch = { d0: Math.max(1, d), z0: lens.zoom, fx: fx0, fy: fy0 };
+      lens.ease = null;
+      return;
+    }
+    if (fingers.size > 2 || after || finger !== null) return;
     finger = e.pointerId;
     dragged = 0;
     lastX = e.clientX; lastY = e.clientY; lastT = e.timeStamp; vy = vp = 0;
-    cv.setPointerCapture(e.pointerId);
     V.grab(look);
   });
   // The speed is distance over time, smoothed over about 60 ms, so it does not depend on how often
   // the screen reports the finger.
   cv.addEventListener('pointermove', e => {
+    const f = fingers.get(e.pointerId);
+    if (!f) return;
+    f.x = e.clientX; f.y = e.clientY;
+    if (pinch && fingers.size >= 2) {
+      const { d, mx, my } = two(), r = cv.getBoundingClientRect();
+      const z = Math.max(1, Math.min(zoomMax(), pinch.z0 * (d / pinch.d0)));
+      setLens(z, pinch.fx - ((mx - r.left) / r.width - 0.5) / z, pinch.fy - ((my - r.top) / r.height - 0.5) / z);
+      dragged += 10; // a pinch is never a tap
+      return;
+    }
     if (e.pointerId !== finger || look.hand !== 'drag') return; // let go as every level opened over it (openLevels)
-    const dx = e.clientX - lastX, dy = e.clientY - lastY, ms = e.timeStamp - lastT;
+    const z = lens.zoom;
+    const dx = (e.clientX - lastX) / z, dy = (e.clientY - lastY) / z, ms = e.timeStamp - lastT;
     const p0 = look.pitch;
     V.drag(look, dx, dy);
     if (ms > 0) {
@@ -1533,6 +1620,9 @@ function showView(dt) {
   // Let go: a finger still moving leaves it turning (at most V.FLING); one that stopped first leaves
   // it still.
   const end = e => {
+    if (!fingers.delete(e.pointerId)) return;
+    if (pinch) { if (fingers.size < 2) { pinch = null; after = fingers.size > 0; } return; }
+    if (!fingers.size) after = false;
     if (e.pointerId !== finger) return;
     finger = null;
     if (look.hand !== 'drag') return; // let go already, as every level opened over it
@@ -1542,6 +1632,21 @@ function showView(dt) {
   cv.addEventListener('pointerup', end);
   cv.addEventListener('pointercancel', end);
   cv.addEventListener('lostpointercapture', end);
+  // Desktop: ctrl + wheel (and a trackpad's pinch, which comes as one) zooms about the pointer.
+  cv.addEventListener('wheel', e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    zoomAbout(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+  }, { passive: false });
+  window.addEventListener('keydown', e => {
+    if (e.target.closest?.('input, textarea, dialog[open]')) return;
+    const r = cv.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2;
+    if (e.key === '+' || e.key === '=') zoomAbout(1.25, mx, my);
+    else if (e.key === '-' || e.key === '_') zoomAbout(1 / 1.25, mx, my);
+    else if (e.key === '0') fitLens(250);
+  });
+  // iOS Safari: the page itself never zooms under a pinch on the stage.
+  for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault());
 }
 
 // ---------- sound on or off, remembered; off also stops the buzz ----------
@@ -1687,6 +1792,9 @@ window.crumble = {
     };
   },
   get view() { return { yaw: st.yaw, pitch: st.pitch, spin: st.spin, hand: look.hand, shown: [look.yaw, look.pitch] }; },
+  // The pinch's zoom and window now, and setting them (for the checks and the pictures; 19dec).
+  get lens() { return { zoom: lens.zoom, panX: lens.panX, panY: lens.panY, max: zoomMax(), cubePx: stage.cubePx }; },
+  setLens: (z, px = 0, py = 0) => setLens(z, px, py),
   snapshot,
   start: n => start(n, true), send: onSend, undo, checkForUpdate,
   // The level's power-up: { kind, left, armed }, and using it as the button does (a swap or a lift

@@ -8,6 +8,11 @@
 const NEAR = 2 / 3;   // the cube starts to glow for the last third of a shot's flight (js/render.js GLOW:
                       // 67 ms, as a shot flies R.FLIGHT ticks, 0.2 s at 45 ticks a second)
 const TRAIL = 6;      // points kept of each shot's path, for its tail
+// One ball drawn a pad at most every BALL_GAP ms (19dec): a big sculpture's pad fires 45 to 135
+// shots a second and drew 80 balls in the air at once, the "blob". The references fire 26 to 30 a
+// second from one shooter with at most 4 to 5 in the air. The shots not drawn still fly by the
+// rules, swell their cube and pop it on the same tick.
+const BALL_GAP = 40;
 const WHOLE = 48;     // shots drawn whole (ink edge, tail, shine); past that, a big sculpture's
                       // volleys, the rest are drawn as plain pellets, in one path per colour
 const MAX_RINGS = 80;
@@ -20,6 +25,7 @@ const MAX_COMETS = 8;
 const INK = '#1f2547';
 const COLORS = ['#ff4b5c', '#ffd23f', '#36c46f', '#3f7cff', '#ff6fb3', '#9a5cf5', '#ff9a2e', '#1fc6bd'];
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 export class Fx {
   constructor(canvas) {
@@ -28,12 +34,16 @@ export class Fx {
     this.shots = [];
     this.rings = [];   // puffs and bursts: expanding rings that fade
     this.flashAt = new Map(); // when each pad (by its x) last flashed
+    this.ballAt = new Map();  // when each pad (by its x) last had a ball drawn (BALL_GAP)
     this.confetti = [];
     this.sparks = [];  // small dots and four-point sparkles thrown out, falling or floating
     this.stars = [];   // the cartoon star where a shot lands
     this.floats = [];  // "+120" and the like, floating up
     this.comets = [];  // sparkles flying from one place to another (a reward on its way)
     this.starsNow = 0; // stars started this frame
+    // One cube's width on the screen in CSS px (js/render.js cubePx, set by js/main.js each frame):
+    // what is drawn over the sculpture is sized from it, as the references size theirs (19dec).
+    this.cube = 8;
     this.resize();
   }
 
@@ -50,14 +60,18 @@ export class Fx {
   // progress() says how far along it is, 0 to 1, and it is gone at 1, the tick the rules land it
   // (js/main.js pops the cube then). near() runs once, when it is NEAR of the way there.
   shoot(x, y, color, target, progress, near) {
-    this.shots.push({ x0: x, y0: y, color, target, progress, near, bend: (Math.random() - 0.5) * 90, trail: [], px: x, py: y });
+    // It bows at most 2.5 cubes to one side (8 to 45 px; it was 45 px on any sculpture).
+    const key = Math.round(x), now = performance.now();
+    const ghost = this.ballAt.get(key) > now - BALL_GAP;
+    if (!ghost) this.ballAt.set(key, now);
+    this.shots.push({ x0: x, y0: y, color, target, progress, near, ghost, bend: (Math.random() - 0.5) * 2 * clamp(2.5 * this.cube, 8, 45), trail: [], px: x, py: y });
     // A flash at the pad, at most one every 90 ms there (a pad can fire every tick): a spark or two
     // thrown up. No ring: it was drawn over the crew member's number.
-    const key = Math.round(x), now = performance.now();
     if (!(this.flashAt.get(key) > now - 90)) {
       this.flashAt.set(key, now);
       this.spark(x, y - 6, color, 2, { speed: 140, up: 160, life: 0.28, size: 3 });
     }
+    return !ghost; // drawn: its cube bursts into chips when it lands (js/main.js)
   }
 
   // A ring at (x, y) growing from r0 to r1 pixels over `life` seconds as it fades.
@@ -89,12 +103,14 @@ export class Fx {
 
   // A shot landed at (x, y): a white cartoon star with an edge of the cube's colour pops and
   // goes, with a few sparks. A big volley lands dozens a tick, so only STARS_A_FRAME start a frame.
+  // No star since 19dec: the references' hit cube swells and goes with nothing drawn over it (the
+  // cube's own glow and swell are js/render.js's). Two sparks a third of a cube across, only on a drawn
+  // ball's cube and only where a cube shows 10 px or more, so they never cover the cubes.
   hit(x, y, color) {
-    if (this.starsNow >= STARS_A_FRAME) return;
+    const c = this.cube;
+    if (c < 10 || this.starsNow >= STARS_A_FRAME) return;
     this.starsNow++;
-    if (this.stars.length >= MAX_STARS) this.stars.shift();
-    this.stars.push({ x, y, color, life: 0.14, max: 0.14, rot: Math.random() * Math.PI, size: 9 + Math.random() * 3 });
-    this.spark(x, y, color, 2, { speed: 200, up: 80, life: 0.3, size: 3.5 });
+    this.spark(x, y, color, 2, { speed: 12 * c, up: 5 * c, life: 0.25, size: 0.15 * c }); // size is a radius
   }
 
   // Words or a number floating up from (x, y), in heavy type with an ink edge: "+120" as a crew
@@ -210,11 +226,14 @@ export class Fx {
       // A quick start that eases off and then dives in: out of the pad with a kick, slower over the
       // top of its arc, and fast into the cube, ending on the tick the rules land it.
       const q = Math.max(0, p), t = 0.4 * q + 0.6 * (q < 0.5 ? 0.5 * (1 - (1 - 2 * q) ** 2) : 0.5 + 0.5 * (2 * q - 1) ** 2);
-      const mx = (s.x0 + end.x) / 2 + s.bend, my = Math.min(s.y0, end.y) - 40;
+      // The bow rises at most 1.5 cubes over the higher end (4 to 24 px; it was 40).
+      const rise = clamp(1.5 * this.cube, 4, 24);
+      const mx = (s.x0 + end.x) / 2 + s.bend, my = Math.min(s.y0, end.y) - rise;
       const x = (1 - t) * (1 - t) * s.x0 + 2 * (1 - t) * t * mx + t * t * end.x;
       const y = (1 - t) * (1 - t) * s.y0 + 2 * (1 - t) * t * my + t * t * end.y;
       const vx = x - s.px, vy = y - s.py;
       s.px = x; s.py = y;
+      if (s.ghost) continue;
       if (whole >= WHOLE) {
         let pts = lite.get(s.color);
         if (!pts) lite.set(s.color, (pts = []));
@@ -224,6 +243,9 @@ export class Fx {
       whole++;
       s.trail.push(x, y);
       if (s.trail.length > TRAIL * 2) s.trail.splice(0, 2);
+      cutTrail(s.trail, 4 * this.cube); // at most 4 cubes long, as the references' tails (2.5-6 cubes)
+      // The ball is 0.8 of a cube across, 4 to 12 px (the references' white ball: 0.6 to 1 cube).
+      const d = clamp(0.8 * this.cube, 4, 12);
       // The tail: one tapered shape, thin at its end and as wide as the shot at its head.
       const n = s.trail.length / 2;
       if (n > 1) {
@@ -231,44 +253,43 @@ export class Fx {
         g.fillStyle = s.color;
         g.beginPath();
         for (let i = 0; i < n; i++) {
-          const [ax, ay] = this.tailPoint(s.trail, i, n);
+          const [ax, ay] = this.tailPoint(s.trail, i, n, 1, d / 2);
           if (i) g.lineTo(ax, ay); else g.moveTo(ax, ay);
         }
         for (let i = n - 1; i >= 0; i--) {
-          const [ax, ay] = this.tailPoint(s.trail, i, n, -1);
+          const [ax, ay] = this.tailPoint(s.trail, i, n, -1, d / 2);
           g.lineTo(ax, ay);
         }
         g.fill();
       }
-      // The pellet: stretched along its way the faster it goes, squashed across, with an ink edge
-      // and a white shine.
-      const sp = Math.hypot(vx, vy), st = Math.min(1.9, 1 + sp / 28), ang = Math.atan2(vy, vx);
+      // The ball: white with a rim of the crew's colour, stretched along its way at most 1.3 times.
+      const sp = Math.hypot(vx, vy), st = Math.min(1.3, 1 + sp / 28), ang = Math.atan2(vy, vx);
+      const rim = clamp(0.2 * d, 1, 2.5);
       g.save();
       g.translate(x, y); g.rotate(ang); g.scale(st, 1 / Math.sqrt(st));
       g.globalAlpha = 1;
-      g.fillStyle = s.color; g.strokeStyle = INK; g.lineWidth = 2 / Math.sqrt(st);
-      g.beginPath(); g.arc(0, 0, 6.5, 0, Math.PI * 2); g.fill(); g.stroke();
-      g.fillStyle = '#fff';
-      g.beginPath(); g.arc(-1.5, -2.2, 2.2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff'; g.strokeStyle = s.color; g.lineWidth = rim;
+      g.beginPath(); g.arc(0, 0, Math.max(0.5, d / 2 - rim / 2), 0, Math.PI * 2); g.fill(); g.stroke();
       g.restore();
     }
     g.globalAlpha = 1;
+    const r = clamp(0.8 * this.cube, 4, 12) / 2; // the ball's size
     for (const [color, pts] of lite) {
       g.fillStyle = color;
       g.beginPath();
-      for (let i = 0; i < pts.length; i += 2) { g.moveTo(pts[i] + 4.5, pts[i + 1]); g.arc(pts[i], pts[i + 1], 4.5, 0, Math.PI * 2); }
+      for (let i = 0; i < pts.length; i += 2) { g.moveTo(pts[i] + r, pts[i + 1]); g.arc(pts[i], pts[i + 1], r, 0, Math.PI * 2); }
       g.fill();
     }
   }
 
   // Point i of a tail of n, offset to one side (side 1) or the other (-1) by its half width.
-  tailPoint(tr, i, n, side = 1) {
+  tailPoint(tr, i, n, side = 1, half = 6) {
     const x = tr[i * 2], y = tr[i * 2 + 1];
     const j = Math.min(n - 1, i + 1), h = Math.max(0, i - 1);
     let dx = tr[j * 2] - tr[h * 2], dy = tr[j * 2 + 1] - tr[h * 2 + 1];
     const d = Math.hypot(dx, dy) || 1;
     dx /= d; dy /= d;
-    const w = (0.5 + 5.5 * (i / (n - 1))) * side;
+    const w = half * (0.1 + 0.9 * (i / (n - 1))) * side; // as wide as the ball at its head, tapering
     return [x - dy * w, y + dx * w];
   }
 
@@ -362,6 +383,22 @@ export class Fx {
 }
 
 // A star of `points` points, from radius `outer` to `inner`, as the current path.
+// Cuts a tail's points (x, y pairs, oldest first) to at most `len` px of path, moving its oldest
+// kept point part of the way along.
+function cutTrail(tr, len) {
+  let acc = 0;
+  for (let i = tr.length - 2; i >= 2; i -= 2) {
+    const dx = tr[i] - tr[i - 2], dy = tr[i + 1] - tr[i - 1], d = Math.hypot(dx, dy);
+    if (acc + d > len) {
+      const f = (len - acc) / d;
+      tr[i - 2] = tr[i] - dx * f; tr[i - 1] = tr[i + 1] - dy * f;
+      tr.splice(0, i - 2);
+      return;
+    }
+    acc += d;
+  }
+}
+
 function starPath(g, points, outer, inner) {
   g.beginPath();
   for (let k = 0; k < points * 2; k++) {
