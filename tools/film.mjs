@@ -35,15 +35,19 @@ function fakeClock() {
   window.clearTimeout = id => { timers.delete(id); };
   window.setInterval = (fn, ms = 0, ...a) => { const id = nextId++; timers.set(id, { at: t + ms, fn, a, every: Math.max(1, ms) }); return id; };
   window.clearInterval = id => { timers.delete(id); };
-  const held = new WeakSet();
+  const held = new WeakSet(), done = new WeakSet(); // done: run out, and still listed when they keep their end (fill)
   const hold = () => {
     for (const a of document.getAnimations()) {
-      if (held.has(a)) continue;
+      if (held.has(a) || done.has(a)) continue;
       held.add(a);
       a.pause();
       a.currentTime = 0;
     }
   };
+  // Animations a move from the film started between frames (a send, a level's start) stand still
+  // from their first moment too, before the next picture: a picture takes long enough on a slow
+  // machine for a short one to run out on the wall clock.
+  window.__hold = hold;
   window.__frame = (ms = 1000 / 60) => {
     if (!base) base = wall();
     hold();
@@ -57,7 +61,7 @@ function fakeClock() {
       if (!held.has(a)) continue;
       const end = a.effect?.getComputedTiming().endTime;
       const next = (a.currentTime || 0) + ms;
-      if (Number.isFinite(end) && next >= end) { held.delete(a); a.finish(); } else a.currentTime = next;
+      if (Number.isFinite(end) && next >= end) { held.delete(a); done.add(a); a.finish(); } else a.currentTime = next;
     }
     for (const cb of queue.splice(0)) cb(now());
     hold(); // animations the frame started stand at their first moment
@@ -73,9 +77,15 @@ try {
     page.on('pageerror', e => console.log(`${scene}: page error: ${e.message}`));
     await page.addInitScript(() => { try { localStorage.clear(); localStorage.setItem('crumble-crew.taught', '15'); } catch { /* none */ } });
     await page.addInitScript(fakeClock);
-    const level = { start: 7, send: 4, shots: 4, leave: 1, win: 1, jam: 3, power: 1, swap: 2, atom: 20 }[scene] || 1;
+    const level = { start: 7, send: 4, shots: 4, leave: 1, win: 1, jam: 2, power: 1, swap: 2, atom: 20 }[scene] || 1;
     await page.goto(`${url}?level=${level}`);
-    await page.waitForFunction(() => window.crumble && document.getElementById('loading').hidden, null, { timeout: 120000, polling: 100 });
+    // Asked from here, not with waitForFunction: its polling runs on the page's timers, which the
+    // film's clock holds until a frame.
+    for (let k = 0; ; k++) {
+      if (await page.evaluate(() => !!window.crumble && document.getElementById('loading').hidden)) break;
+      if (k > 600) throw new Error(`${scene}: the game did not load`);
+      await new Promise(r => setTimeout(r, 200));
+    }
     const dir = join(OUT, scene);
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
@@ -86,7 +96,8 @@ try {
     // `frames` frames, a picture every `every`, of `clip`.
     const film = async (frames, every, clip) => {
       for (let k = 0; k < frames; k++) {
-        if (k % every === 0) await page.screenshot({ path: join(dir, `${String(shot++).padStart(4, '0')}.png`), clip, timeout: 20000 });
+        await page.evaluate(() => window.__hold());
+        if (k % every === 0) await page.screenshot({ path: join(dir, `${String(shot++).padStart(4, '0')}.png`), clip, timeout: 180000 });
         await step(1);
       }
     };
@@ -133,10 +144,21 @@ try {
       await until(() => window.crumble.state !== 'play', 600);
       await film(150, 5, full);
     } else if (scene === 'jam') {
-      // Crew whose colour is covered, so the pads fill with crew who cannot shoot.
-      for (let k = 0; k < 8; k++) { if ((await sendReady(true)) < 0) break; await step(8); }
-      await until(() => { const st = window.crumble.board; return !st.slots.includes(null) && !st.flying.length; }, 1200);
-      await film(48, 3, full);
+      // The fronts with the most to fire past what of their colour shows (on the snail, the green
+      // and charcoal packed into its shell): they pop what shows and park, and the pads run out.
+      for (let k = 0; k < 240; k++) {
+        const jammed = await page.evaluate(() => {
+          const g = window.crumble, st = g.board;
+          if (!st.slots.includes(null)) return !st.flying.length && st.slots.every(s => !st.exposed[s.color].size);
+          const lines = st.columns.map((c, i) => (c.length && !c[0].hidden ? i : -1)).filter(i => i >= 0);
+          lines.sort((a, b) => (st.columns[b][0].count - st.exposed[st.columns[b][0].color].size) - (st.columns[a][0].count - st.exposed[st.columns[a][0].color].size));
+          if (lines.length) g.send(lines[0]);
+          return false;
+        });
+        if (jammed) break;
+        await step(10);
+      }
+      await film(30, 3, full);
       await until(() => window.crumble.state === 'jam', 300);
       await film(60, 3, full);
     } else if (scene === 'power') {
