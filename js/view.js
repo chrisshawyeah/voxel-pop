@@ -104,6 +104,10 @@ export function beforeTick(look, att, at = null, part = 1, dt = 0) {
     Math.abs(look.yaw - look.fromY) <= HELD_TURN * dt && Math.abs(look.pitch - look.fromP) <= HELD_TILT * dt;
   const y = R.yawUnits(was ? look.fromY + (look.yaw - look.fromY) * part : look.yaw);
   const p = R.pitchUnits(was ? look.fromP + (look.pitch - look.fromP) * part : look.pitch);
+  // Taken where the screen shows it now, the board starts from there for the rest of the frame: a
+  // later tick in it at a faster pace (R.pace() going to 4x as a crew member lands) would otherwise
+  // read the move as slow and take a view from earlier in the frame, turning the board back.
+  if (!was) { look.fromY = look.yaw; look.fromP = look.pitch; }
   const dy = Math.abs(((y - st.yaw + R.YAW_STEPS / 2) % R.YAW_STEPS + R.YAW_STEPS) % R.YAW_STEPS - R.YAW_STEPS / 2);
   if (st.spin || p !== st.pitch || dy >= YAW_FOLLOW || !sameAim(st.aimAt, at)) att.view(y, p, 0, at);
 }

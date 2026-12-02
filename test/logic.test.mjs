@@ -1815,8 +1815,18 @@ test('a bigger sculpture fires more shots a tick, one cube each, so it plays in 
 });
 
 test('a sculpture at scale 1 is cube for cube what it was, and a bigger one keeps its colours and grows its cubes', () => {
+  // Each one's size, cubes and colours at scale 1, printed as they were before a sculpture could be
+  // built bigger (js/models.js at 0233f52).
+  const was = { atom: '1v2yq9q.12236', pagoda: 'xd0zbe.11098', donut: '1vefr2l.1626' };
+  const print = m => {
+    const t = JSON.stringify([m.sx, m.sy, m.sz, Array.from(m.cells).join(''), m.names]);
+    let h = 0x811c9dc5;
+    for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
+    return `${(h >>> 0).toString(36)}.${t.length}`;
+  };
   for (const name of ['atom', 'pagoda', 'donut']) {
-    const a = MODELS[name](), b = MODELS[name](2);
+    const a = MODELS[name](1), b = MODELS[name](2);
+    assert.equal(print(a), was[name], `${name} at scale 1 is what it was`);
     assert.deepEqual(b.names, a.names, name);
     const n = m => m.cells.reduce((k, v) => k + (v ? 1 : 0), 0);
     assert.ok(n(b) > 6 * n(a) && n(b) < 10 * n(a), `${name}: ${n(a)} cubes, then ${n(b)}`);

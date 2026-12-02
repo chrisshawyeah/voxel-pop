@@ -40,15 +40,19 @@ try {
   });
   await page.goto(`${url}?level=${LEVEL}`);
   await page.waitForFunction(() => window.crumble && document.getElementById('loading').hidden, null, { timeout: 120000, polling: 250 });
-  // Keeps every pad taken with crew that can shoot now, never the last one.
+  // Keeps every pad taken with crew that can shoot now, never the last one; with none that can and
+  // nothing in the air, any front, a different line each time (on the atom the colours inside show
+  // only once the skin is popped, and a front that parks lets the skin's crew come up).
   const fill = () => page.evaluate(() => {
     const g = window.crumble, st = g.board;
     for (let k = 0; k < 6 && g.state === 'play' && st.slots.includes(null); k++) {
       const lines = st.columns.map((c, i) => (c.length ? i : -1)).filter(i => i >= 0);
       if (st.columns.reduce((n, c) => n + c.length, 0) < 2) break;
       const pick = lines.find(i => !st.columns[i][0].hidden && st.exposed[st.columns[i][0].color].size > 0);
-      if (pick === undefined) break;
-      g.send(pick);
+      const any = st.flying.length ? [] : lines.filter(i => !st.columns[i][0].hidden);
+      const next = pick ?? (any.length ? any[(window.__nextLine = ((window.__nextLine ?? -1) + 1)) % any.length] : undefined);
+      if (next === undefined) break;
+      g.send(next);
     }
   });
   const alive = () => page.evaluate(() => window.crumble.effects || window.crumble.held?.fx || null); // every effect, capped; an older version only had held.fx
@@ -63,8 +67,8 @@ try {
   let peak = null, most = -1, peakFly = {};
   await cdp.send('Profiler.start');
   for (let done = 0; done < FRAMES; done += 30) {
+    if (await page.evaluate(() => window.crumble.state === 'jam')) await page.evaluate(() => window.crumble.undo()); // out of room: back, then fill again
     await fill();
-    if (await page.evaluate(() => window.crumble.state === 'jam')) await page.evaluate(() => window.crumble.undo());
     await page.evaluate(() => { for (let k = 0; k < 30; k++) window.__frame(1000 / 60); });
     const fly = await page.evaluate(() => ({ flying: window.crumble.board.flying.length, pads: window.crumble.board.slots.map(s => (s ? s.count : '_')).join(' ') }));
     if (fly.flying > (peakFly.flying || 0)) peakFly = fly;

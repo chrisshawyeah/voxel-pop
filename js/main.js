@@ -306,10 +306,13 @@ const POWER_LOOK = {
 };
 let armed = null; // 'swap' or 'lift' while the power-up waits for a line or a pad
 // True when the power-up would get a player out of room going again: a pad, or a lift.
+// Out of room: shown (jam()), or already so in the rules while jamClock waits to show it.
+const stuck = () => state === 'jam' || R.isJammed(st);
 const powerRescues = () => !!st.power && st.power.left > 0 && (st.power.kind === 'pad' ? R.canPower(st, -1) : st.power.kind === 'lift') && st.columns.some(c => c.length);
 function showPower() {
   const el = $('power'), p = st && st.power;
-  el.hidden = !p;
+  if (armed === 'lift' && !st.slots.some(Boolean)) armed = null; // the last crew member left its pad: nothing to lift
+  el.hidden = !p || (state !== 'play' && state !== 'jam'); // not over the win's card or the ending
   $('queues').classList.toggle('pick', armed === 'swap');
   $('pads').classList.toggle('pick', armed === 'lift');
   padEls.forEach((el, i) => { // while a lift waits, a taken pad is a button a keyboard or a screen reader can reach
@@ -333,7 +336,7 @@ function onPower() {
   if (armed) { armed = null; showPower(); return; } // a tap on it again puts it away
   // Out of room only a power-up that gets play going again is used (a swap there would be spent for
   // nothing, the pads still full); a swap or a lift is armed only with a line or a pad to take.
-  if ((state !== 'play' && state !== 'jam') || !stageReady || !st.power || !(st.power.left > 0) || (state === 'jam' && !powerRescues()) ||
+  if ((state !== 'play' && state !== 'jam') || !stageReady || !st.power || !(st.power.left > 0) || (stuck() && !powerRescues()) ||
     !(st.power.kind === 'pad' || (st.power.kind === 'swap' ? st.columns : st.slots).some((_, k) => R.canPower(st, k)))) { sound.nope(); return; }
   closePreview(); inspect(-1);
   if (st.power.kind === 'pad') { usePowerNow(-1); return; }
@@ -341,6 +344,7 @@ function onPower() {
   showPower();
 }
 function usePowerNow(arg) {
+  const keyboard = !!document.activeElement?.closest?.('#queues, #pads'); // keep a keyboard player's place, as onSend() does
   const r = att.power(arg);
   armed = null;
   if (!r) { sound.nope(); buzz.tick(); showPower(); return; }
@@ -365,7 +369,11 @@ function usePowerNow(arg) {
     announce(`Pad ${r.slot + 1} added`);
   } else if (r.kind === 'lift') {
     padState[r.slot] = null;
-    if (lesson && lesson.id === r.shooter.id) lesson = null; // the sleeper the lesson showed is back in its line
+    if (lesson && lesson.id === r.shooter.id) { // the sleeper the lesson showed is back in its line: learned if it showed long enough (lessonBreak())
+      countHint(performance.now());
+      if (lesson.shown >= LESSON_MS) learn(PARK);
+      lesson = null;
+    }
     renderPad(r.slot); renderQueues();
     // The crew member hops from its pad back to the front of its line.
     const el = $('queues').children[r.line]?.querySelector('.front .crew');
@@ -383,6 +391,7 @@ function usePowerNow(arg) {
     announce(`Line ${r.line + 1}: ${crewName(st.columns[r.line][0])} now in front`);
   }
   showReach(); teach(); showPower();
+  if (keyboard && r.line !== undefined) $('queues').children[r.line]?.querySelector('button')?.focus({ preventScroll: true }); // its line's front
 }
 $('power').addEventListener('click', onPower);
 // A crew member in a line moves from page rect `from` to where it stands now along an arc `lift`
@@ -563,6 +572,7 @@ function renderPad(i, fromRect) {
   pad.innerHTML = '';
   const s = st.slots[i];
   padLabel(i);
+  if (armed === 'lift') showPower(); // a pad taken or freed while a lift waits
   if (!s) return;
   const el = crewEl(s);
   el.appendChild(markEl());
@@ -904,7 +914,7 @@ function teach() {
 // ---------- the one thing the player does: send the front of a line up to a pad ----------
 function onSend(ci) {
   sound.unlock();
-  if (armed === 'swap') { if (R.canPower(st, ci)) usePowerNow(ci); else { sound.nope(); buzz.tick(); } return; } // the swap's line
+  if (armed === 'swap') { if (R.canPower(st, ci) && !stuck()) usePowerNow(ci); else { sound.nope(); buzz.tick(); } return; } // the swap's line (out of room a swap frees no pad)
   if (state !== 'play' || !st.columns[ci]?.length || !stageReady) return;
   if (R.freeSlot(st) < 0) {
     sound.nope(); buzz.tick();
@@ -942,7 +952,7 @@ function sendDust(from, slot) {
   if (!pad || calm()) return;
   pad.animate([{ transform: 'none' }, { transform: 'translateY(5px) scale(1.12, 0.84)', offset: 0.3 }, { transform: 'translateY(-2px) scale(0.96, 1.05)', offset: 0.65 }, { transform: 'none' }], { duration: 260, delay: HOP_MS * 0.8, easing: 'ease-out' });
   setTimeout(() => {
-    if (g !== gen) return;
+    if (g !== gen || padEls[slot] !== pad || !st.slots[slot]) return; // the pads built again (an extra pad) or this one emptied (a lift)
     const r = pad.getBoundingClientRect();
     for (const [x, side] of [[r.left + 4, -1], [r.right - 4, 1]]) {
       fx.spark(x, r.bottom - 3, '#ffffff', 3, { speed: 70, up: 20, life: 0.4, size: 5, fall: 0 });
@@ -1162,6 +1172,7 @@ function win() {
 // every one has.
 function ending() {
   state = 'done';
+  showPower();
   const full = (clearedMask & ALL) === ALL;
   if (full) {
     allCleared++;
@@ -1283,13 +1294,22 @@ function sayWon(text, stars, newBest) {
   $('rays').hidden = false; // a slow burst of light turning behind the card (css/game.css .rays)
   juice.count(b.querySelector('.t1 b'), cubes, 800, 750); // as its tile lands (css/game.css .tile)
   for (let k = 0; k < stars; k++) sound.star(k);
-  // Sparkles off each lit star as it lands (css/game.css: they pop in 0.25 s apart).
-  const g = gen;
-  b.querySelectorAll('.stars svg.on').forEach((svg, k) => setTimeout(() => {
-    if (g !== gen) return;
-    const r = svg.getBoundingClientRect();
-    fx.spark(r.left + r.width / 2, r.top + r.height / 2, '#ffc531', 7, { speed: 260, up: 60, life: 0.6, size: 5, star: true, fall: 400 });
-  }, 420 + k * 250));
+  // Sparkles off each lit star as it lands (css/game.css: they pop in 0.25 s apart), drawn in the
+  // card itself: it stands over the effects canvas (#fx), which would hide them.
+  if (!calm()) b.querySelectorAll('.stars svg.on').forEach((svg, k) => {
+    const x = svg.offsetLeft + svg.offsetWidth / 2, y = svg.offsetTop + svg.offsetHeight / 2;
+    for (let j = 0; j < 7; j++) {
+      const spark = document.createElement('i'), a = (j / 7) * 2 * Math.PI + Math.random() * 0.5, d = 34 + Math.random() * 24;
+      spark.className = 'spark';
+      spark.style.left = `${x}px`; spark.style.top = `${y}px`;
+      svg.parentElement.append(spark);
+      spark.animate([
+        { transform: 'translate(0, 0) scale(0.4)', opacity: 1 },
+        { transform: `translate(${(Math.cos(a) * d).toFixed(1)}px, ${(Math.sin(a) * d - 10).toFixed(1)}px) scale(1) rotate(90deg)`, opacity: 1, offset: 0.5 },
+        { transform: `translate(${(Math.cos(a) * d * 1.3).toFixed(1)}px, ${(Math.sin(a) * d * 1.3 + 8).toFixed(1)}px) scale(0.2) rotate(180deg)`, opacity: 0 },
+      ], { duration: 600, delay: 420 + k * 250, easing: 'ease-out' }).onfinish = () => spark.remove(); // unseen before and after (css: opacity 0)
+    }
+  });
 }
 
 function say(text, ms) {
@@ -1632,7 +1652,7 @@ window.crumble = {
   // The level's power-up: { kind, left, armed }, and using it as the button does (a swap or a lift
   // with the line or pad, `arg`).
   get power() { return st.power && { ...st.power, armed }; },
-  usePower: arg => (arg === undefined ? onPower() : (state === 'play' || state === 'jam') && stageReady && R.canPower(st, arg) && (state === 'play' || powerRescues()) && usePowerNow(arg)),
+  usePower: arg => (arg === undefined ? onPower() : (state === 'play' || state === 'jam') && stageReady && R.canPower(st, arg) && (!stuck() || powerRescues()) && usePowerNow(arg)),
   // The effects alive now, every one of them capped (js/fx.js, js/render.js), for the checks.
   get effects() { return { ...fx.counts, ...stage.effects }; },
 };
