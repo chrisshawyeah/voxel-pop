@@ -30,7 +30,7 @@ const CHIPS = 5;        // chips a cube bursts into (a pad fires up to 30 shots 
 // a fraction of a second, so every chip was taken back long before it fell away; with it, the cubes
 // landing together share the frame's chips and each chip lives out its fall.
 const CHIPS_A_FRAME = 30;
-const PUFFS_A_FRAME = 4;
+const PUFFS_A_FRAME = 2; // each puff is a draw of its own: on the atom 2 a frame keeps about 36 showing, under the pool of 48
 const PUFF_LIFE = 0.3;  // seconds a puff takes to swell and fade
 const POP = 0.12;       // seconds a hit cube takes to pop: a quick swell to a third past its size, then it shrinks to nothing, gathering speed
 const GLOW = 0.1;       // seconds a cube takes to glow white before its shot lands
