@@ -113,8 +113,9 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
 - The speaker at the top right turns sound and the buzz on or off; the choice is remembered.
 - Every attempt at a level is kept on the device (`crumble-crew.tries`, `js/tries.js`): its sends in
   order, its undos, the power-up, each time out of room, a win or not, and the time played (only
-  with the level on the screen). A win records the tries it took: the times out of room, and each
-  attempt started again with none, since the level's last win, plus one. `summary()` gives each
+  with the level on the screen). A win records the tries it took: the times out of room (not counting
+  one the power-up got it out of, as the person counts), and each attempt started again with none,
+  since the level's last win, plus one. `summary()` gives each
   level's "your tries" in a few words ("Won on try 2 in 3:10; before: 1"), for the level page.
   Once an attempt ends it is sent, with nothing about the player (no name, address or time of
   day), to GlitchTip's plays-only project `blockers-plays` through the same door as the error
