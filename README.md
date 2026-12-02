@@ -111,6 +111,17 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
 - The bar under the level's name shows how much of the sculpture is gone; it flashes and chimes
   when a colour is cleared.
 - The speaker at the top right turns sound and the buzz on or off; the choice is remembered.
+- Every attempt at a level is kept on the device (`crumble-crew.tries`, `js/tries.js`): its sends in
+  order, its undos, the power-up, each time out of room, a win or not, and the time played (only
+  with the level on the screen). A win records the tries it took: the times out of room, and each
+  attempt started again with none, since the level's last win, plus one. `summary()` gives each
+  level's "your tries" in a few words ("Won on try 2 in 3:10; before: 1"), for the level page.
+  Once an attempt ends it is sent, with nothing about the player (no name, address or time of
+  day), to GlitchTip's plays-only project `blockers-plays` through the same door as the error
+  reports; the job that turns the game's errors into Work items reads only the error project. A
+  play that cannot be sent waits on the device. `node tools/tries.mjs fetch > plays.json` reads
+  them back (`PLAYS_SSH` says how to reach the monitoring server) and `node tools/tries.mjs compare
+  plays.json` sets each level's tries, time, sends and first send beside the person's forecast.
 - "All 20 cleared" shows the moment every level has been won since the last time it said so,
   whichever level was the last one missing (`crumble-crew.cleared-levels` keeps one bit per
   level, and the game keeps it in memory too, so it works for a visit with storage blocked).
@@ -177,6 +188,7 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | The rules: what can be hit, what the camera sees, which cube a shot takes, when you are out of room | `js/logic.js` |
 | What a win, a clean clear, a loss and the ending do, shot speed | `js/main.js` (`FIRE_GAP`, `LAND`, `NEXT_AFTER`, `win()`, `ending()`, `jam()`, `tick()`); how long a shot flies is `FLIGHT` in `js/logic.js` |
 | The 3x speed-up: when, and how fast | `pace()` and `FAST` in `js/logic.js` (the game and the timed test players both ask it before every tick) |
+| Your tries: what each attempt keeps, the "your tries" words, where plays are sent | `js/tries.js` (`Tries`, `summary()`, `postPlay()`); its hooks in `js/main.js` (`tries.`); `tools/tries.mjs` reads them back and compares them with the person's forecast |
 | Undo, the undo count, and the attempt kept in storage | `Attempt` in `js/logic.js` (a copy of the board before each send; `save()` and `restore()`); `undo()`, `saveAttempt()`, `savedAttempt()` in `js/main.js`. Change `RULES` in `js/logic.js` when a rules change makes old saves wrong |
 | Ready and covered fronts, asleep crew, the forecast marks and words, press and hold, the progress bar | `showReach()`, `forecastFor()`, `frontEvents()`, `inspect()` and `progress()` in `js/main.js` (`HOLD_MS`; `marksShown()`: levels up to `TEACH_UNTIL` always, the rest until the first hold); the forecast itself, strands and all, is `forecast()` and `fates()` in `js/logic.js`; their look in `css/game.css` |
 | The line preview, the lessons, the star | `preview()`, `teach()` and `showStar()` in `js/main.js` |
@@ -245,6 +257,34 @@ most 4 and fall by at most 1 (the breather left out). The median jumps from 0 to
 depth once the follower wins less than half the time, which is why one level may rise by 3 at once
 (the hourglass, level 16, at 3; then 4 and 5).
 `curveMisses()` in `tools/players.mjs` checks it all; the tests and the deal picker both use it.
+
+Beside the curve, a *person* (`human` in `tools/players.mjs`), the test player most like someone
+playing on a phone. It sees only what the screen shows: the fronts and their numbers, the crew on the
+pads, and the cubes of each colour on the outside of the turning sculpture, never what is inside and
+never the forecast. It guesses how many of a colour show about 15% off (a log-normal guess), so 70
+against a crew member of 100 it judges right nearly always and 70 against 80 wrong about one time
+in five. It sends the front whose colour looks most likely to cover what it carries; out of room it
+uses the level's power-up (an extra pad, or a lift of the crew member with most left; a swap when no
+front looks ready and the one behind would); out of room again, that try has failed, and it undoes
+back to the send it blames, the earliest-sent of the crew stuck on the pads, and learns that send
+loses from there. It remembers like a person: it gets the order of its sends right with chance 0.9
+for each send since, and recalls each lesson with chance 0.8 when it is back at that board. It gives
+up after ten failed tries. Each level's `tries` is the median tries it may need using the power-up
+(1 up to level 8 and on the lantern, 1 to 2 for 9 to 13, 1 to 3 for 14 to 20), and on a level built
+around its power-up (`needs`: 12 and the hard levels 14 to 18 and 20) it may win at most `unaided`
+(0 to 15%) of its plays within the ten tries without it, while the planning player still wins
+without it. `humanMisses()` checks both.
+
+No level strands a crew member on a few hidden cubes (Work item 14nov). When a crew member is sent,
+what shows of its colour is the cubes of that colour on the outside that no shot has taken, less
+what the crew of that colour already on the pads hold. If that is more than three quarters of what
+it carries, it must finish: once the pads stop it is not waiting on its pad. So a crew member that
+is left waiting showed at most three quarters of its count, a shortfall a person counting about 15%
+off sees coming; one that showed more is never stranded on the last few cubes hidden behind others.
+`strandOf()` in `tools/players.mjs` judges a send, and the level tests want no strand in any
+greedy play, any of a person's plays (with and without the power-up), along the planning player's
+line or along the solution. `tools/traps.mjs design --tune` puts the strand count first, ahead of
+every band, and mends a strand it met by moving shots between two crew members of that colour.
 
 Since a crew member can hit its colour from any side, a colour all on the outside never makes
 anyone wait; the waiting comes from colours hidden inside. So every sculpture past level 1 has
