@@ -4,7 +4,7 @@ const config: VerifyConfig = {
   mainPath: ["01-", "02-", "03-"],
   playbackRate: Number(process.env.PLAYBACK_RATE ?? 2),
   transitionHoldMs: 1000,
-  app: { name: "Crumble Crew", kind: "casual 3D cube-popping puzzle game, levels only, no menus" },
+  app: { name: "Blockers", kind: "casual 3D cube-popping puzzle game, levels only, no menus" },
   viewport: { width: 1280, height: 800 },
   // The game is WebGL: without the graphics card a headless browser draws one frame every few seconds.
   browser: { args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] },
