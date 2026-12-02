@@ -1085,7 +1085,18 @@ function swing(st) {
 // search finds nothing.
 const MISS = [];
 const swingKey = st => `${st.rev} ${st.slots.map(s => (s && s.count > 0 && !(s.land > 0) ? s.color : -1)).join()}`;
+// Everything the search reads, for the answer kept (st.swingAt): the screen asks swingNext() before
+// the tick and the tick's swing() asks again on the same board, so the search runs once, not twice
+// (3dec: on a big sculpture one search takes up to 40 ms on a desktop, a dropped frame or two).
+const swingAtKey = st => `${st.tick} ${st.rev} ${st.yaw} ${st.pitch} ${st.sliver ? 1 : 0} ${st.aimGen} ${st.slots.map(s => (s ? `${s.id}.${s.color}.${s.count}.${s.land}` : '')).join()}`;
 function swingView(st) {
+  const key = swingAtKey(st);
+  if (st.swingAt && st.swingAt.key === key) return st.swingAt.v;
+  const v = searchView(st);
+  st.swingAt = { key, v };
+  return v;
+}
+function searchView(st) {
   for (const s of st.slots) if (s && s.count > 0 && !(s.land > 0) && target(st, s.color) >= 0) return null;
   if (st.swingMiss === swingKey(st)) return null;
   for (const need of [FACE_NEED, 0, 1]) {
@@ -1102,12 +1113,13 @@ function swingView(st) {
 export function swingNext(st) {
   if (st.hold > 0 || !st.spin || st.quiet < SEEK) return null;
   const yaw = st.yaw;
-  st.yaw = turned(yaw, st.spin); // step() turns the sculpture before it looks
+  st.yaw = turned(yaw, st.spin); // step() turns the sculpture before it looks,
+  st.tick++; // in the next tick
   try {
     const v = swingView(st);
     if (v === MISS) st.swingMiss = swingKey(st); // so the tick that follows does not search again
     return v && v !== MISS ? [v[0], v[1]] : null;
-  } finally { st.yaw = yaw; }
+  } finally { st.yaw = yaw; st.tick--; }
 }
 
 // One tick: the sculpture turns by st.spin, the shots due now land (in the order they left), crew
