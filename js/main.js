@@ -7,6 +7,7 @@
 // on or off. A win with no undo is a clean clear, and the level's name gets a star.
 import { Fx } from './fx.js';
 import { Sound, Buzz } from './audio.js';
+import { Juice } from './juice.js';
 import { LEVELS, buildLevel, levelPrint, levelShape } from './levels.js';
 import * as R from './logic.js';
 
@@ -87,6 +88,7 @@ function loadStage() {
     const real = new Stage($('gl')), wait = stage;
     if (wait.loaded) real.load(...wait.loaded);
     if (wait.view) real.setView(...wait.view);
+    real.onLand = landed;
     stage = real;
     stageReady = true;
     $('loading').hidden = true;
@@ -95,6 +97,11 @@ function loadStage() {
 const fx = new Fx($('fx'));
 const sound = new Sound();
 const buzz = new Buzz($('haptic'));
+const juice = new Juice({ stage: $('stage'), word: $('combo'), intro: $('intro') });
+// Each crew member's number when the level was dealt, by its id: how full it is on a pad (the body
+// drains as it fires) and the "+120" it throws as it finishes. Kept for the level being played.
+let fullOf = new Map();
+let passed = 0; // how many of the progress marks (half, three quarters) this board has passed
 
 let L, att, st, gen = 0, state = 'play', jamClock = 0, winClock = 0, bannerTimer = 0, partyTimer = 0, clock = 0;
 let padEls = [], fronts = [];
@@ -216,6 +223,7 @@ function start(n, fresh = false) {
   current = n;
   syncAddress(store.set(SAVE_KEY, current) && store.get(SAVE_KEY) === String(current));
   L = buildLevel(current); // a fresh copy of the level, dealt once and kept (js/levels.js)
+  fullOf = new Map(L.board.columns.flat().map(s => [s.id, s.count]));
   const back = fresh ? null : savedAttempt(current);
   att = back instanceof R.Attempt ? back : new R.Attempt(L.board);
   clearTimeout(partyTimer);
@@ -229,6 +237,16 @@ function start(n, fresh = false) {
   lookAtBoard();
   if (back === 'changed') say('Level changed. Restarted.', 2500);
   else say('', 0);
+  juice.resetCombo(true); juice.stopCounters();
+  // The level's card drops in over the stage as it starts; not while the sculpture is still loading
+  // (its outline and words are there then).
+  if (stageReady) { juice.intro(`Level ${current + 1}`, LEVELS[current].name); sound.start(); } else juice.hideIntro();
+}
+
+// The sculpture landed at a level's start (js/render.js): a thump the stage feels.
+function landed() {
+  juice.shake(3, 220);
+  sound.thud();
 }
 
 // One small star beside the level's name once it has been cleared clean (won with no undo).
@@ -255,7 +273,15 @@ function showBoard(build = false) {
   padState.length = 0;
   quietPads = true; // the pads are as they were: nobody newly parks or wakes
   boardChanged(true);
-  renderPads(); renderQueues(false); progress();
+  renderPads(); renderQueues(false);
+  passed = st.cleared >= st.total * 0.75 ? 2 : st.cleared >= st.total * 0.5 ? 1 : 0; // marks this board is already past say nothing
+  progress();
+  juice.resetCombo();
+  if (build && !calm()) {
+    // A level's start: the pads and then the lines pop up one after another, as the sculpture drops.
+    padEls.forEach((p, k) => p.animate([{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'scale(1.1)', opacity: 1, offset: 0.6 }, { transform: 'none' }], { duration: 300, delay: 60 + k * 50, easing: 'ease-out', fill: 'backwards' }));
+    [...$('queues').children].forEach((c, k) => c.animate([{ transform: 'translateY(40px) scale(0.6)', opacity: 0 }, { transform: 'translateY(-6px) scale(1.05)', opacity: 1, offset: 0.65 }, { transform: 'none' }], { duration: 360, delay: 160 + k * 60, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' }));
+  }
   fx.shots.length = 0;
   for (const f of st.flying) shotFor(f);
   showReach(); teach();
@@ -303,27 +329,46 @@ function usePowerNow(arg) {
   const r = att.power(arg);
   armed = null;
   if (!r) { sound.nope(); buzz.tick(); showPower(); return; }
-  sound.send(); buzz.tick();
+  sound.power(); buzz.tick();
+  powerBurst();
+  const liftFrom = r.kind === 'lift' ? padEls[r.slot]?.querySelector('.crew')?.getBoundingClientRect() : null;
   if (state === 'jam') { state = 'play'; jamClock = 0; padEls.forEach(p => p.classList.remove('stuck')); say('', 0); }
   boardChanged(true);
   saveAttempt();
   $('undo').disabled = false;
   if (r.kind === 'pad') {
     renderPads();
-    if (!calm()) padEls.at(-1).animate([{ transform: 'scale(0.3)', opacity: 0 }, { transform: 'scale(1.08)', opacity: 1, offset: 0.7 }, { transform: 'none' }], { duration: 360, easing: 'ease-out' });
+    if (!calm()) padEls.at(-1).animate([{ transform: 'scale(0.3) rotate(-20deg)', opacity: 0 }, { transform: 'scale(1.2) rotate(6deg)', opacity: 1, offset: 0.55 }, { transform: 'scale(0.94) rotate(-2deg)', offset: 0.8 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+    const p = padEls.at(-1).getBoundingClientRect();
+    fx.ring(p.left + p.width / 2, p.top + p.height / 2, '#ffc531', 10, 48, 0.45, 5, 8);
+    fx.spark(p.left + p.width / 2, p.top + p.height / 2, '#ffc531', 10, { speed: 300, up: 80, life: 0.6, size: 6, star: true });
     announce(`Pad ${r.slot + 1} added`);
   } else if (r.kind === 'lift') {
     padState[r.slot] = null;
     renderPad(r.slot); renderQueues();
+    // The crew member hops from its pad back to the front of its line.
+    const el = $('queues').children[r.line]?.querySelector('.front .crew');
+    if (el && liftFrom) { el.getAnimations().forEach(a => a.cancel()); flyFrom(el, liftFrom); }
     announce(`${crewName(r.shooter)} lifted back to line ${r.line + 1}`);
   } else {
     renderQueues();
+    const f = $('queues').children[r.line]?.querySelector('.front')?.getBoundingClientRect();
+    if (f) fx.spark(f.left + f.width / 2, f.top + f.height / 2, '#ffc531', 8, { speed: 220, up: 60, life: 0.5, size: 5, star: true });
     if (r.revealed) sound.reveal();
     announce(`Line ${r.line + 1}: ${crewName(st.columns[r.line][0])} now in front`);
   }
   showReach(); teach(); showPower();
 }
 $('power').addEventListener('click', onPower);
+// The power-up button bursts as it is used: it squashes, and gold sparkles fly off it.
+function powerBurst() {
+  const b = $('power'), r = b.getBoundingClientRect();
+  if (!(r.width > 0)) return;
+  if (!calm()) b.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25, 0.8)', offset: 0.25 }, { transform: 'scale(0.9, 1.12)', offset: 0.55 }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
+  fx.ring(r.left + r.width / 2, r.top + r.height / 2, '#ffc531', 14, 60, 0.45, 6, 8);
+  fx.spark(r.left + r.width / 2, r.top + r.height / 2, '#ffc531', 12, { speed: 320, up: 40, life: 0.65, size: 6, star: true });
+  juice.shake(3, 200);
+}
 
 // ---------- crew ----------
 const TICK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 5 8.8l4.6-5.6"/></svg>';
@@ -473,8 +518,16 @@ function renderPad(i, fromRect) {
   if (!s) return;
   const el = crewEl(s);
   el.appendChild(markEl());
+  gauge(el, s);
   pad.appendChild(el);
   if (fromRect) flyFrom(el, fromRect);
+}
+
+// How full a crew member on a pad still is: its body drains from the top as it fires (css/game.css
+// .pads .crew, --left from 1 to 0), so a pad shows at a glance who is nearly done.
+function gauge(el, s) {
+  const full = fullOf.get(s.id) || s.count;
+  el.style.setProperty('--left', String(Math.max(0, Math.min(1, s.count / Math.max(1, full)))));
 }
 
 // A pad's name for a screen reader: empty, or who is on it, whether it is firing or waiting, and
@@ -490,20 +543,23 @@ function flyFrom(el, from) {
   const to = el.getBoundingClientRect();
   const dx = from.left - to.left, dy = from.top - to.top;
   if (calm()) { el.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 120 }); return; }
-  // A hop: it leaves its line stretched, arcs up over the pads and lands with a squash, all within
-  // the landing pause (LAND), so the first shot finds it standing.
+  // A hop: it crouches as it leaves its line, stretches and leans into the jump, arcs up over the
+  // pads and lands with a squash, all within the landing pause (LAND), so the first shot finds it
+  // standing. The pad gives under it as it lands (onSend()).
+  const lean = dx > 0 ? -1 : 1;
   el.animate([
-    { transform: `translate(${dx}px, ${dy}px) scale(1.12, 0.86)` },
-    { transform: `translate(${dx * 0.45}px, ${dy * 0.55 - 26}px) scale(0.88, 1.16)`, offset: 0.45 },
-    { transform: 'translate(0, -4px) scale(0.96, 1.06)', offset: 0.8 },
-    { transform: 'translate(0, 0) scale(1.14, 0.84)', offset: 0.9 },
+    { transform: `translate(${dx}px, ${dy}px) scale(1.18, 0.8)` },
+    { transform: `translate(${dx * 0.75}px, ${dy * 0.8 - 18}px) scale(0.84, 1.2) rotate(${lean * 9}deg)`, offset: 0.25 },
+    { transform: `translate(${dx * 0.35}px, ${dy * 0.4 - 34}px) scale(0.9, 1.12) rotate(${lean * 4}deg)`, offset: 0.55 },
+    { transform: `translate(0, -6px) scale(0.96, 1.06) rotate(${-lean * 3}deg)`, offset: 0.8 },
+    { transform: 'translate(0, 0) scale(1.2, 0.8)', offset: 0.9 },
     { transform: 'none' },
   ], { duration: 150, easing: 'cubic-bezier(.3,.7,.4,1)' });
 }
 
 function setCount(i, s) {
   const el = padEls[i]?.querySelector('.n');
-  if (el) el.textContent = s.count;
+  if (el) { el.textContent = s.count; gauge(el.parentElement.parentElement, s); }
   const p = padState[i];
   padLabel(i, p?.awake ?? null, p?.parks || 0);
 }
@@ -512,7 +568,9 @@ function recoil(i) {
   const el = padEls[i]?.querySelector('.body');
   if (!el || el._t > performance.now() - 70) return;
   el._t = performance.now();
-  el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12, 0.86) translateY(3px)', offset: 0.35 }, { transform: 'scale(0.97, 1.04)', offset: 0.7 }, { transform: 'scale(1)' }], { duration: 110 });
+  el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14, 0.84) translateY(3px)', offset: 0.35 }, { transform: 'scale(0.96, 1.06)', offset: 0.7 }, { transform: 'scale(1)' }], { duration: 110 });
+  // The number ticks down with a little pop, as a counter in a cartoon does.
+  el.querySelector('.n')?.animate([{ transform: 'translateX(-50%) scale(1.22)' }, { transform: 'translateX(-50%) scale(1)' }], { duration: 110, easing: 'ease-out' });
 }
 
 // A screen reader hears who parks, who wakes and when a pad frees, never every shot. What happens
@@ -800,6 +858,7 @@ function onSend(ci) {
   $('undo').disabled = false;
   renderQueues();
   renderPad(res.slot, from);
+  sendDust(from, res.slot);
   if (res.revealed) {
     sound.reveal();
     const el = $('queues').children[ci].querySelector('.crew');
@@ -807,6 +866,23 @@ function onSend(ci) {
   }
   showReach(); teach();
   if (keyboard) $('queues').children[ci].querySelector('button')?.focus({ preventScroll: true });
+}
+
+// A send kicks up a little dust where the crew member jumped from, and the pad gives under it as it
+// lands (the hop takes 150 ms, js/main.js flyFrom()) with a soft bump and a ring.
+function sendDust(from, slot) {
+  const c = st.palette[st.slots[slot]?.color] || '#fff';
+  fx.ring(from.left + from.width / 2, from.top + from.height * 0.8, 'rgba(255, 255, 255, 0.9)', 6, 26, 0.3, 4);
+  fx.spark(from.left + from.width / 2, from.top + from.height * 0.8, '#ffffff', 4, { speed: 120, up: 60, life: 0.35, size: 4 });
+  sound.land();
+  const pad = padEls[slot], g = gen;
+  if (!pad || calm()) return;
+  pad.animate([{ transform: 'none' }, { transform: 'scale(1.1, 0.86) translateY(3px)', offset: 0.35 }, { transform: 'scale(0.97, 1.04)', offset: 0.7 }, { transform: 'none' }], { duration: 240, delay: 135, easing: 'ease-out' });
+  setTimeout(() => {
+    if (g !== gen) return;
+    const r = pad.getBoundingClientRect();
+    fx.ring(r.left + r.width / 2, r.bottom - 6, c, 8, 34, 0.3, 4);
+  }, 140);
 }
 
 // ---------- undo: the board as it was just before the last send ----------
@@ -888,19 +964,30 @@ function leave(slot) {
   const el = padEls[slot]?.firstChild;
   const r = el?.getBoundingClientRect();
   renderPad(slot);
-  sound.done();
   announce(`Pad ${slot + 1} is free`);
+  // Crew finishing close together make a combo (js/juice.js): its word, a note a step higher each
+  // time, a shake that grows with it. The progress bar bumps for every crew member done.
+  const color = el?.style.getPropertyValue('--c') || '#ffc531';
+  const combo = juice.done(performance.now(), color);
+  if (combo >= 2) { sound.combo(combo); juice.shake(Math.min(6, 1 + combo), 240); } else sound.done();
+  if (!calm()) $('progress').animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(1.7)', offset: 0.3 }, { transform: 'scaleY(1)' }], { duration: 260, easing: 'ease-out' });
   if (!el) return;
   Object.assign(el.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, margin: '0', zIndex: '5' });
   document.body.appendChild(el);
   leavers.add(el);
   const gone = () => { el.remove(); leavers.delete(el); };
-  fx.poof(r.left + r.width / 2, r.top + r.height / 2, el.style.getPropertyValue('--c') || '#fff');
-  el.animate([
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  fx.poof(x, y, color);
+  const full = fullOf.get(el.dataset.id) ?? fullOf.get(Number(el.dataset.id));
+  if (full) fx.float(`+${full}`, x, r.top - 4, color, combo >= 2 ? 26 : 22);
+  // A happy hop: it springs up and spins, swells, and pops away into its sparkles.
+  el.animate(calm() ? [{ opacity: 1 }, { opacity: 0 }] : [
     { transform: 'none', opacity: 1 },
-    { transform: 'translateY(-14px) scale(1.12, 0.92) rotate(-6deg)', opacity: 1, offset: 0.35 },
-    { transform: 'translateY(-34px) scale(0.5) rotate(10deg)', opacity: 0 },
-  ], { duration: 320, easing: 'cubic-bezier(.3,.6,.5,1)' }).finished.then(gone, gone);
+    { transform: 'translateY(4px) scale(1.2, 0.8)', opacity: 1, offset: 0.15 },
+    { transform: 'translateY(-26px) scale(0.86, 1.18) rotate(-12deg)', opacity: 1, offset: 0.45 },
+    { transform: 'translateY(-36px) scale(1.3) rotate(8deg)', opacity: 1, offset: 0.75 },
+    { transform: 'translateY(-38px) scale(0.2) rotate(20deg)', opacity: 0 },
+  ], { duration: 420, easing: 'cubic-bezier(.3,.6,.5,1)' }).finished.then(gone, gone);
 }
 
 // Shots have landed, this tick, by the rules: their cubes pop now, the progress bar moves, a
@@ -908,7 +995,12 @@ function leave(slot) {
 // dealt level never needs that last part: its crew carry exactly as many shots as their colour
 // has cubes).
 function afterHit(landed, gone) {
-  for (const cell of landed) stage.hit(cell);
+  for (const cell of landed) stage.hit(cell, landed.length);
+  // A cartoon star where the first few land (the effects layer takes at most a few a frame).
+  for (let k = 0; k < Math.min(3, landed.length); k++) {
+    const p = stage.screen(landed[k]);
+    if (p) fx.hit(p.x, p.y, st.palette[L.model.cells[landed[k]] - 1]);
+  }
   sound.pop(); buzz.tick(110);
   progress();
   for (const cell of landed) {
@@ -925,7 +1017,19 @@ function afterHit(landed, gone) {
 }
 
 function progress() {
-  $('progress').firstChild.style.transform = `scaleX(${st.cleared / Math.max(1, st.total)})`;
+  const f = st.cleared / Math.max(1, st.total);
+  $('progress').firstChild.style.transform = `scaleX(${f})`;
+  // Half the sculpture gone, then three quarters: a word, a chime and a sparkle off the bar. A board
+  // drawn already past a mark (an undo, a level come back to) says nothing for it (showBoard()).
+  const mark = f >= 0.75 ? 2 : f >= 0.5 ? 1 : 0;
+  if (mark > passed && f < 1) {
+    passed = mark;
+    juice.say(mark === 1 ? 'Halfway!' : 'Nearly there!', '#ffc531', 2);
+    sound.milestone();
+    const b = $('progress').getBoundingClientRect();
+    if (b.width > 0) fx.spark(b.left + b.width * f, b.top + b.height / 2, '#ffc531', 8, { speed: 200, up: 40, life: 0.6, size: 5, star: true, fall: 300 });
+    if (!calm()) $('progress').animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(2)', offset: 0.3 }, { transform: 'scaleY(1)' }], { duration: 420, easing: 'ease-out' });
+  }
 }
 
 function colourCleared(c) {
@@ -936,7 +1040,7 @@ function colourCleared(c) {
     { boxShadow: `0 0 0 4px ${col}`, transform: 'scaleY(1.8)', offset: 0.3 },
     { boxShadow: '0 0 0 9px transparent', transform: 'scaleY(1)' },
   ], { duration: 560, easing: 'ease-out' });
-  if (!R.isWon(st)) { sound.clear(); buzz.tick(0); } // the last colour gets the win's own fanfare
+  if (!R.isWon(st)) { sound.clear(); buzz.tick(0); juice.shake(4, 260); } // the last colour gets the win's own fanfare
 }
 
 // Won: confetti, then the next level by itself. A win with no undo in this attempt is a clean
@@ -957,10 +1061,13 @@ function win() {
   if (newBest) { bestStars[current] = stars; store.set(STARS_KEY, bestStars.join('')); }
   showStar();
   stage.finale(); fx.party(); buzz.tick(0);
+  // A white flash over the stage and a shake as the last cube goes.
+  juice.shake(8, 420);
+  if (!calm()) $('flash').animate([{ opacity: 0.75 }, { opacity: 0 }], { duration: 360, easing: 'ease-out' });
   if (current === LAST || (clearedMask & ALL) === ALL) return ending();
   store.set(SAVE_KEY, current + 1); // a page stopped during the confetti comes back on the next level
   sound.win();
-  sayWon(`${LEVELS[current].name} popped!${clean ? ' Clean clear' : ''}`, stars, newBest);
+  sayWon(`${LEVELS[current].name} popped!${clean ? ' Clean clear' : ''}`, stars, newBest, { cubes: st.total, combo: juice.best, undos: att.undos });
   const g = gen;
   setTimeout(() => { if (g === gen) start(current + 1); }, NEXT_AFTER);
 }
@@ -1006,6 +1113,12 @@ function jam() {
   const kind = st.power && st.power.kind;
   if (powerRescues()) say(`Out of room. ${kind === 'pad' ? 'Use your extra pad' : 'Lift a crew member off a pad'}, or tap to ${att.canUndo ? 'undo' : 'try again'}.`, 0);
   else say(att.canUndo ? 'Out of room. Tap to undo your last send.' : 'Out of room. Tap to try again.', 0);
+  // A bump: the stage shakes, the sculpture squashes, the pads jolt, and the crew on them wobble
+  // dizzily while the message bounces in (css/game.css .pad.stuck, .banner.jam).
+  $('banner').classList.add('jam');
+  juice.shake(6, 360);
+  stage.kick?.(2.2);
+  if (!calm()) $('pads').animate([{ transform: 'none' }, { transform: 'translateY(6px) scale(1.02, 0.96)', offset: 0.25 }, { transform: 'translateY(-3px)', offset: 0.6 }, { transform: 'none' }], { duration: 320, easing: 'ease-out' });
 }
 
 // The tap after running out of room, on the ending, or with a line's preview open, anywhere but
@@ -1063,26 +1176,38 @@ function frame(now) {
   showView(dt);
   stage.update(dt);
   fx.update(dt);
+  juice.update(dt);
   requestAnimationFrame(frame);
 }
 
-// The win: its words, then its stars popping in one by one, and "New best" when it beat the level's
-// best so far.
-function sayWon(text, stars, newBest) {
+// The win: its words, then its stars popping in one by one with sparkles, "New best" when it beat
+// the level's best so far, and three tiles: the cubes popped (counting up), the best combo and the
+// undos taken.
+function sayWon(text, stars, newBest, { cubes = 0, combo = 0, undos = 0 } = {}) {
   const b = $('banner');
   clearTimeout(bannerTimer);
-  b.innerHTML = `<span class="won"></span><span class="stars">${starRow(stars)}</span>${newBest ? '<b class="best">New best</b>' : ''}`;
+  b.classList.remove('jam');
+  b.innerHTML = `<span class="won"></span><span class="stars">${starRow(stars)}</span>${newBest ? '<b class="best">New best</b>' : ''}` +
+    `<span class="tiles" aria-hidden="true"><span class="tile t1"><small>Cubes</small><b></b></span><span class="tile t2"><small>Best combo</small><b>x${Math.max(1, combo)}</b></span><span class="tile t3"><small>Undos</small><b>${undos}</b></span></span>`;
   b.firstChild.textContent = text;
   b.setAttribute('aria-label', `${text}. ${stars} star${stars > 1 ? 's' : ''}${newBest ? ', a new best' : ''}`);
   b.classList.add('win');
   b.hidden = false;
+  juice.count(b.querySelector('.t1 b'), cubes, 800, 1000); // as its tile lands (css/game.css .tile)
   for (let k = 0; k < stars; k++) sound.star(k);
+  // Sparkles off each lit star as it lands (css/game.css: they pop in 0.25 s apart).
+  const g = gen;
+  b.querySelectorAll('.stars svg.on').forEach((svg, k) => setTimeout(() => {
+    if (g !== gen) return;
+    const r = svg.getBoundingClientRect();
+    fx.spark(r.left + r.width / 2, r.top + r.height / 2, '#ffc531', 7, { speed: 260, up: 60, life: 0.6, size: 5, star: true, fall: 400 });
+  }, 420 + k * 250));
 }
 
 function say(text, ms) {
   const b = $('banner');
   clearTimeout(bannerTimer);
-  b.classList.remove('win'); b.removeAttribute('aria-label');
+  b.classList.remove('win', 'jam'); b.removeAttribute('aria-label');
   if (!text) { b.hidden = true; return; }
   b.textContent = text;
   b.hidden = false;
@@ -1104,7 +1229,7 @@ function say(text, ms) {
 // for a level boundary as before.
 // (vendor/RoundedBoxGeometry.js is no longer used but stays in place: older versions still fetch it
 // here before they load a new one.)
-const FRESH = ['css/game.css', 'js/main.js', 'js/render.js', 'js/fx.js', 'js/audio.js', 'js/levels.js', 'js/logic.js', 'js/models.js',
+const FRESH = ['css/game.css', 'js/main.js', 'js/render.js', 'js/fx.js', 'js/juice.js', 'js/audio.js', 'js/levels.js', 'js/logic.js', 'js/models.js',
   'vendor/three.module.js', 'vendor/three.core.js'];
 let checking = 0; // when the check out now started (Date.now), 0 when none is
 // The version the page last reloaded to load, and when: "abc1234@1762850000000".
@@ -1396,6 +1521,8 @@ window.crumble = {
   get sends() { return att.sends.length; }, get undos() { return att.undos; },
   get clean() { return !!(cleanMask & bit(current)); }, get stars() { return bestStars[current]; }, get speed() { return speed; },
   get drawn() { return { shots: fx.shots.length, cubes: stage.shown }; },
+  // The effects alive now, every one of them capped (js/fx.js, js/render.js), for the checks.
+  get effects() { return { ...fx.counts, chips: stage.chipSpan || 0, pops: stage.pops?.length || 0, glows: stage.flashes?.size || 0, puffs: stage.puffs?.filter(p => p.visible).length || 0 }; },
   get view() { return { yaw: st.yaw, pitch: st.pitch, spin: st.spin, hand: look.hand, shown: [look.yaw, look.pitch] }; },
   // Where a finger aims (the rules' st.aimAt), the lens on screen, the cubes the crew would hit with
   // where each shows on the page, and how many rings the lens draws.
