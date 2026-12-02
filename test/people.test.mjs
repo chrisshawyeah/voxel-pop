@@ -120,3 +120,11 @@ test('a person\'s bands miss by points of the share of plays, so a tuner can tel
   assert.equal(humanMisses({ tries: [2, 3] }, { tries: 1, within: [0, 60, 70, 80] }, null).miss, 10);
   assert.match(humanMisses({ tries: [1, 2] }, used, unaided).text[0], /median of 3 tries, outside 1-2/);
 });
+
+test('a line with the power-up used in it is followed through, and the send after it judged', () => {
+  // One pad: green first would wait under the red; the extra pad first, then red 7 (six of seven
+  // showing: a strand) beside green 1.
+  const st = board([[crew(0, 1, 1), crew(1, 0, 7)]], 1, { kind: 'pad', left: 1 });
+  assert.deepEqual(lineStrands(st, [{ power: -1 }, 0, 0]), [{ at: 2, id: 1, color: 0, held: 7, shown: 6, left: 1 }]);
+  assert.equal(sendShows(board([[]], 1), 0), null);
+});

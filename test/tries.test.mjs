@@ -22,6 +22,10 @@ test('an attempt keeps its moves in order with the time played, and a win says h
   assert.equal(sent.length, 1);
   assert.equal(sent[0].id, a.id);
   assert.equal(t.summary(6, 'fp7'), 'Won on try 2 in 0:02');
+  // Out of room and then the extra pad: a rescue, not a failed try.
+  t.begin(7, 'Teapot', 'fp8');
+  t.send(0); t.jam(); t.power('pad', -1); t.send(1); t.won();
+  assert.deepEqual([t.all().at(-1).tries, t.all().at(-1).jams, t.all().at(-1).rescues], [1, 0, 1]);
 });
 
 test('tries carry over restarts until a win, an attempt given up with no time out of room counts as one', () => {
@@ -99,7 +103,7 @@ test('a play is sent as an event of the plays project with the play and nothing 
   assert.equal(e.message.formatted, 'Level 12 plays');
   assert.deepEqual(e.tags, { level: '12', end: 'won', build: 'abc1234', app: 'no' });
   assert.deepEqual(Object.keys(e).sort(), ['environment', 'event_id', 'extra', 'fingerprint', 'level', 'message', 'platform', 'release', 'tags', 'timestamp']);
-  assert.deepEqual(Object.keys(e.extra.play).sort(), ['app', 'build', 'count', 'end', 'fp', 'id', 'jams', 'level', 'moves', 'ms', 'name', 'power', 'total', 'tries', 'undos']);
+  assert.deepEqual(Object.keys(e.extra.play).sort(), ['app', 'build', 'count', 'end', 'fp', 'id', 'jams', 'last', 'level', 'moves', 'ms', 'name', 'power', 'total', 'tries', 'undos']);
 });
 
 test('tools/tries.mjs reads plays from GlitchTip or a page, and sets each level\'s against the forecast', async () => {

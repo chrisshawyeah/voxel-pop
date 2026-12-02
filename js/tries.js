@@ -12,8 +12,8 @@
 // played since the attempt began, counting only time with the level on the screen. With them: the
 // level (its number from 1, its name and its fingerprint, levelPrint in js/levels.js, so a try on an
 // older version of the level is told apart), the build, how it ended, the time played, and the tries
-// a win took: the times out of room, and each attempt given up with none, since the level's last win
-// (or since it was first played), plus one.
+// a win took: the times out of room (but not one the power-up got it out of), and each attempt given
+// up with none, since the level's last win (or since it was first played), plus one.
 //
 // What is sent is the play and nothing else: no name, no address, no time of day, nothing typed. It
 // goes to GlitchTip's plays-only project (blockers-plays, project 87 on the monitoring server), not to
@@ -83,9 +83,13 @@ export class Tries {
     if (!a) return;
     a.count++;
     if (a.moves.length < MAX_MOVES) a.moves.push([...m, Math.round(a.ms)]);
+    // Out of room and then the power-up (the extra pad, a lift) is a rescue, not a failed try, as the
+    // test player counts it (tools/players.mjs human).
+    if (m[0] === 'p' && a.last === 'j') { a.jams--; a.rescues = (a.rescues || 0) + 1; }
     if (m[0] === 'j') a.jams++;
     if (m[0] === 'u') a.undos++;
     if (m[0] === 'p') a.power = m[1];
+    a.last = m[0];
     this.save();
   }
   send(line) { this.move(['s', line]); }
