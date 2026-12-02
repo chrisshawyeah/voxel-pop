@@ -145,7 +145,10 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   it to almost straight above. A flick keeps turning a
   little; the sculpture stays still for a moment after you let go, then takes up its own turn
   again. While you hold it the crew aim at what you see, and a saved attempt keeps every turn, so
-  it comes back to the same cubes. The screen always shows the sculpture where the rules look
+  it comes back to the same cubes. While you turn it fast, by a swipe or the flick after it (more
+  than twice as fast as it turns on its own, `WHIRL` in `js/logic.js`), the crew hold their shots,
+  so a cube they aim at does not spin out of sight before it pops; they fire again once it slows. A shot
+  already in the air when the swipe starts still lands. The screen always shows the sculpture where the rules look
   from: turning on its own (at 3x too) it never trails the turn, and when the camera swings round
   for crew who waited (as soon as it turns again after you let go, if they waited while you held
   it) the screen glides there first and the shot leaves once it has arrived, so every cube hit
@@ -189,7 +192,7 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | A long session: what the page holds and how long a frame takes | `node tools/soak.mjs [rounds] [level]` (`PROFILE=1` names the heaviest functions); `window.crumble.held` |
 | Where crew aim (the cube of their colour nearest the front) | `aim()` and `aimDistance()` in `js/logic.js` (`setAim()` stays only so an attempt saved while a lens aimed the crew, 27nov to 1dec, plays back the same) |
 | What shows first: on a slow connection the pads and crew are drawn before the 3D library (three.js, most of the download) arrives, with an outline where the sculpture will stand; a tap sends nobody and the rules wait until it is drawn | `loadStage()` and the stand-in `stage` in `js/main.js`, `.loading` in `css/game.css`, the `modulepreload` list in `index.html` |
-| Turning and tilting by hand, and the screen following the rules' view | `js/view.js` (`TURN_PX`, `TILT_PX`, `FLING`, `REST`, `SWING_GLIDE`), wired in the view section of `js/main.js`; the sculpture's own turn, the camera's range and how long crew wait before the camera looks around are `TURN`, `PITCH_MIN`/`PITCH_MAX`, `SEEK`, `LOOK` and `STALL` in `js/logic.js` |
+| Turning and tilting by hand, and the screen following the rules' view | `js/view.js` (`TURN_PX`, `TILT_PX`, `FLING`, `REST`, `SWING_GLIDE`), wired in the view section of `js/main.js`; the sculpture's own turn, the camera's range and how long crew wait before the camera looks around are `TURN`, `PITCH_MIN`/`PITCH_MAX`, `SEEK`, `LOOK` and `STALL` in `js/logic.js`, and how fast a turn by hand holds the crew's shots is `WHIRL` there |
 
 To try a change on your own computer, serve the folder and open it (the page loads modules,
 so opening `index.html` straight from the disk does not work):
