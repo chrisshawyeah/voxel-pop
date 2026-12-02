@@ -15,6 +15,7 @@ const MAX_STARS = 36;   // the stars where shots land
 const STARS_A_FRAME = 3; // ... at most this many new ones a frame (a big sculpture lands 60 a tick)
 const MAX_FLOATS = 10;
 const MAX_CONFETTI = 360;
+const MAX_COMETS = 8;
 const INK = '#1f2547';
 const COLORS = ['#ff4b5c', '#ffd23f', '#36c46f', '#3f7cff', '#ff6fb3', '#9a5cf5', '#ff9a2e', '#1fc6bd'];
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -30,6 +31,7 @@ export class Fx {
     this.sparks = [];  // small dots and four-point sparkles thrown out, falling or floating
     this.stars = [];   // the cartoon star where a shot lands
     this.floats = [];  // "+120" and the like, floating up
+    this.comets = [];  // sparkles flying from one place to another (a reward on its way)
     this.starsNow = 0; // stars started this frame
     this.resize();
   }
@@ -102,6 +104,15 @@ export class Fx {
     this.floats.push({ text, x, y, color, size, life: 0.75, max: 0.75 });
   }
 
+  // A sparkle flying from (x0, y0) to (x1, y1) over `life` seconds along a bow, trailing glitter;
+  // arrive() runs as it lands: a reward on its way to where it counts (a crew member's cubes to the
+  // progress bar, a power-up to its pad).
+  comet(x0, y0, x1, y1, color, life = 0.45, arrive = null) {
+    if (calm()) { arrive?.(); return; }
+    if (this.comets.length >= MAX_COMETS) { this.comets[0].arrive?.(); this.comets.shift(); }
+    this.comets.push({ x0, y0, x1, y1, color, life, max: life, arrive, bow: (Math.random() < 0.5 ? -1 : 1) * Math.min(90, Math.hypot(x1 - x0, y1 - y0) * 0.35) });
+  }
+
   get busy() { return this.shots.length > 0; }
 
   // Confetti for a win: a fountain from the middle, then a cannon from each lower corner, in
@@ -130,7 +141,7 @@ export class Fx {
     this.starsNow = 0;
     // Nothing drawn last frame and nothing to draw: the canvas is left alone, so the browser has no
     // full-screen layer to clear and send to the screen again (most frames have no shot or confetti).
-    const any = this.rings.length || this.shots.length || this.confetti.length || this.sparks.length || this.stars.length || this.floats.length;
+    const any = this.rings.length || this.shots.length || this.confetti.length || this.sparks.length || this.stars.length || this.floats.length || this.comets.length;
     if (!any && !this.drew) return;
     this.drew = any;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -159,7 +170,28 @@ export class Fx {
     this.drawSparks(g, dt);
     this.drawConfetti(g, dt);
     this.drawFloats(g, dt);
+    this.drawComets(g, dt);
     g.globalAlpha = 1;
+  }
+
+  drawComets(g, dt) {
+    for (let k = this.comets.length - 1; k >= 0; k--) {
+      const c = this.comets[k];
+      c.life -= dt;
+      if (c.life <= 0) { this.comets.splice(k, 1); c.arrive?.(); continue; }
+      const e = 1 - c.life / c.max, t = e * e * (3 - 2 * e);
+      // Along a bow to one side of the straight line, faster in the middle.
+      const nx = -(c.y1 - c.y0), ny = c.x1 - c.x0, d = Math.hypot(nx, ny) || 1, b = Math.sin(Math.PI * t) * c.bow;
+      const x = c.x0 + (c.x1 - c.x0) * t + (nx / d) * b, y = c.y0 + (c.y1 - c.y0) * t + (ny / d) * b;
+      if (Math.random() < 0.6) this.spark(x, y, c.color, 1, { speed: 40, life: 0.3, size: 3, fall: 120 });
+      g.save();
+      g.translate(x, y); g.rotate(e * 8);
+      g.globalAlpha = 1;
+      starPath(g, 4, 11, 3.5);
+      g.fillStyle = c.color; g.fill();
+      g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+      g.restore();
+    }
   }
 
   drawShots(g) {
@@ -325,7 +357,7 @@ export class Fx {
 
   // How many of each effect are alive now (window.crumble.effects, for the checks).
   get counts() {
-    return { shots: this.shots.length, rings: this.rings.length, sparks: this.sparks.length, stars: this.stars.length, floats: this.floats.length, confetti: this.confetti.length };
+    return { shots: this.shots.length, rings: this.rings.length, sparks: this.sparks.length, stars: this.stars.length, floats: this.floats.length, confetti: this.confetti.length, comets: this.comets.length };
   }
 }
 

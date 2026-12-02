@@ -340,9 +340,11 @@ function usePowerNow(arg) {
   if (r.kind === 'pad') {
     renderPads();
     if (!calm()) padEls.at(-1).animate([{ transform: 'scale(0.3) rotate(-20deg)', opacity: 0 }, { transform: 'scale(1.2) rotate(6deg)', opacity: 1, offset: 0.55 }, { transform: 'scale(0.94) rotate(-2deg)', offset: 0.8 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
-    const p = padEls.at(-1).getBoundingClientRect();
-    fx.ring(p.left + p.width / 2, p.top + p.height / 2, '#ffc531', 10, 48, 0.45, 5, 8);
-    fx.spark(p.left + p.width / 2, p.top + p.height / 2, '#ffc531', 10, { speed: 300, up: 80, life: 0.6, size: 6, star: true });
+    const p = padEls.at(-1).getBoundingClientRect(), b = $('power').getBoundingClientRect();
+    fx.comet(b.left + b.width / 2, b.top + b.height / 2, p.left + p.width / 2, p.top + p.height / 2, '#ffc531', 0.4, () => {
+      fx.ring(p.left + p.width / 2, p.top + p.height / 2, '#ffc531', 10, 48, 0.45, 5, 8);
+      fx.spark(p.left + p.width / 2, p.top + p.height / 2, '#ffc531', 10, { speed: 300, up: 80, life: 0.6, size: 6, star: true });
+    });
     announce(`Pad ${r.slot + 1} added`);
   } else if (r.kind === 'lift') {
     padState[r.slot] = null;
@@ -353,8 +355,11 @@ function usePowerNow(arg) {
     announce(`${crewName(r.shooter)} lifted back to line ${r.line + 1}`);
   } else {
     renderQueues();
-    const f = $('queues').children[r.line]?.querySelector('.front')?.getBoundingClientRect();
-    if (f) fx.spark(f.left + f.width / 2, f.top + f.height / 2, '#ffc531', 8, { speed: 220, up: 60, life: 0.5, size: 5, star: true });
+    const f = $('queues').children[r.line]?.querySelector('.front')?.getBoundingClientRect(), b = $('power').getBoundingClientRect();
+    if (f) fx.comet(b.left + b.width / 2, b.top + b.height / 2, f.left + f.width / 2, f.top + f.height / 2, '#ffc531', 0.4, () => fx.spark(f.left + f.width / 2, f.top + f.height / 2, '#ffc531', 8, { speed: 220, up: 60, life: 0.5, size: 5, star: true }));
+    // The two trade places with a bounce: the new front lands squashed as the slide ends.
+    const nf = $('queues').children[r.line]?.querySelector('.front .crew');
+    if (nf && !calm()) nf.animate([{ transform: 'none' }, { transform: 'translateY(-14px) scale(0.9, 1.15)', offset: 0.4 }, { transform: 'scale(1.2, 0.82)', offset: 0.75 }, { transform: 'none' }], { duration: 320, delay: 250, easing: 'ease-out' });
     if (r.revealed) sound.reveal();
     announce(`Line ${r.line + 1}: ${crewName(st.columns[r.line][0])} now in front`);
   }
@@ -972,8 +977,8 @@ function leave(slot) {
   const color = el?.style.getPropertyValue('--c') || '#ffc531';
   const combo = juice.done(performance.now(), color);
   if (combo >= 2) { sound.combo(combo); juice.shake(Math.min(6, 1 + combo), 240); } else sound.done();
-  if (!calm()) $('progress').animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(1.7)', offset: 0.3 }, { transform: 'scaleY(1)' }], { duration: 260, easing: 'ease-out' });
-  if (!el) return;
+  const bump = () => { if (!calm()) $('progress').animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(1.7)', offset: 0.3 }, { transform: 'scaleY(1)' }], { duration: 260, easing: 'ease-out' }); };
+  if (!el) { bump(); return; }
   Object.assign(el.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, margin: '0', zIndex: '5' });
   document.body.appendChild(el);
   leavers.add(el);
@@ -982,6 +987,9 @@ function leave(slot) {
   fx.poof(x, y, color);
   const full = fullOf.get(el.dataset.id) ?? fullOf.get(Number(el.dataset.id));
   if (full) fx.float(`+${full}`, x, r.top - 22, color, combo >= 2 ? 26 : 22);
+  // Its cubes fly up to the progress bar as a sparkle, and the bar bumps as it arrives.
+  const bar = $('progress').getBoundingClientRect();
+  if (bar.width > 0) fx.comet(x, r.top, bar.left + bar.width * (st.cleared / Math.max(1, st.total)), bar.top + bar.height / 2, color, 0.5, bump); else bump();
   // A happy hop: it springs up and spins, swells, and pops away into its sparkles.
   el.animate(calm() ? [{ opacity: 1 }, { opacity: 0 }] : [
     { transform: 'none', opacity: 1 },
