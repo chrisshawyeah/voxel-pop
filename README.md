@@ -117,10 +117,13 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   best combo in a tile beside the cubes popped and the undos taken.
 - Everything moves as a cartoon does: a level's card drops in over the stage and flies off as the
   sculpture lands; crew crouch, hop and land squashed on their pads, their bodies drain as they
-  fire, and finishing they hop and pop into sparkles with "+120"; shots fly as pellets that stretch
-  with their speed and land on a star; cubes swell, pop past their size and burst into chips; a win
-  flashes and shakes the stage; out of room the crew on the pads wobble dizzily. With reduced motion
-  set on the phone, the words and sounds stay and the moves go.
+  fire, and finishing they hop and pop into sparkles with "+120" while a sparkle carries their cubes
+  to the progress bar; shots fly as pellets that stretch with their speed and land on a star; cubes
+  swell, pop past their size and burst into chips; a win flashes and shakes the stage, and its card
+  sits in slow rays of light; out of room the message bounces in red and the crew on the pads
+  wobble dizzily and sweat; a power-up's sparkle flies to what it changes, and a swap's two crew
+  trade places in arcs. With reduced motion set on the phone, the words and sounds stay and the
+  moves go.
 - The speaker at the top right turns sound and the buzz on or off; the choice is remembered.
 - "All 20 cleared" shows the moment every level has been won since the last time it said so,
   whichever level was the last one missing (`crumble-crew.cleared-levels` keeps one bit per
