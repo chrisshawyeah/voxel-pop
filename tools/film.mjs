@@ -144,20 +144,22 @@ try {
       await until(() => window.crumble.state !== 'play', 600);
       await film(150, 5, full);
     } else if (scene === 'jam') {
-      // The fronts with the most to fire past what of their colour shows (on the snail, the green
-      // and charcoal packed into its shell): they pop what shows and park, and the pads run out.
-      for (let k = 0; k < 240; k++) {
-        const jammed = await page.evaluate(() => {
-          const g = window.crumble, st = g.board;
-          if (!st.slots.includes(null)) return !st.flying.length && st.slots.every(s => !st.exposed[s.color].size);
-          const lines = st.columns.map((c, i) => (c.length && !c[0].hidden ? i : -1)).filter(i => i >= 0);
-          lines.sort((a, b) => (st.columns[b][0].count - st.exposed[st.columns[b][0].color].size) - (st.columns[a][0].count - st.exposed[st.columns[a][0].color].size));
-          if (lines.length) g.send(lines[0]);
-          return false;
+      // A level with a covered front (none of its colour shows) for every pad: sent, nobody on a pad
+      // can shoot, nothing changes, and the pads run out of room for sure.
+      for (let n = 0; n < 20; n++) {
+        await page.evaluate(n => window.crumble.start(n), n);
+        await step(5);
+        const fits = await page.evaluate(() => {
+          const st = window.crumble.board;
+          return st.columns.filter(c => c.length && !c[0].hidden && !st.exposed[c[0].color].size).length >= st.slots.length;
         });
-        if (jammed) break;
-        await step(10);
+        if (fits) break;
       }
+      await step(40);
+      await page.evaluate(() => {
+        const g = window.crumble, st = g.board;
+        st.columns.map((c, i) => (c.length && !c[0].hidden && !st.exposed[c[0].color].size ? i : -1)).filter(i => i >= 0).slice(0, st.slots.length).forEach(i => g.send(i));
+      });
       await film(30, 3, full);
       await until(() => window.crumble.state === 'jam', 300);
       await film(60, 3, full);

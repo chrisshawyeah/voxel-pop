@@ -109,7 +109,18 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   it was, and comes back when you return to it. Tapping the level's name restarts it from
   scratch and forgets what was kept.
 - The bar under the level's name shows how much of the sculpture is gone; it flashes and chimes
-  when a colour is cleared.
+  when a colour is cleared, bumps as each crew member finishes, and has marks at half and three
+  quarters: passing one says "Halfway!" or "Nearly there!" with a chime.
+- Crew finishing within 1.2 seconds of each other make a combo: "Nice x2", "Great x3", up to
+  "Amazing x5" and on, over the top of the stage, with a note a step higher each time. It is only
+  feedback (`Juice` in `js/juice.js`): no points, nothing the rules see. The win shows the level's
+  best combo in a tile beside the cubes popped and the undos taken.
+- Everything moves as a cartoon does: a level's card drops in over the stage and flies off as the
+  sculpture lands; crew crouch, hop and land squashed on their pads, their bodies drain as they
+  fire, and finishing they hop and pop into sparkles with "+120"; shots fly as pellets that stretch
+  with their speed and land on a star; cubes swell, pop past their size and burst into chips; a win
+  flashes and shakes the stage; out of room the crew on the pads wobble dizzily. With reduced motion
+  set on the phone, the words and sounds stay and the moves go.
 - The speaker at the top right turns sound and the buzz on or off; the choice is remembered.
 - "All 20 cleared" shows the moment every level has been won since the last time it said so,
   whichever level was the last one missing (`crumble-crew.cleared-levels` keeps one bit per
@@ -182,8 +193,10 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | The line preview, the lessons, the star | `preview()`, `teach()` and `showStar()` in `js/main.js` |
 | When a new version loads | `checkForUpdate()`, `loadNewBuildWhenFree()` and `reloadAt()` in `js/main.js` (`FRESH` lists every file that must come through first) |
 | The look of the crew, pads, top bar and short-window layout | `css/game.css` |
-| Sounds | `js/audio.js` (every sound is made in code). Ordinary pops are soft and at most about 9 a second (`POP_GAP`); the bright rising notes are for a crew member finishing, a colour cleared and a win. |
-| The 3D look: cubes, lights, camera framing, chips, puffs, the build at a level's start | `js/render.js` |
+| Sounds | `js/audio.js` (every sound is made in code). Ordinary pops are soft and at most about 9 a second (`POP_GAP`); the bright rising notes are for a crew member finishing, a combo, a colour cleared and a win. |
+| The 3D look: cubes, lights, camera framing, how a cube swells and pops, chips, puffs, the drop at a level's start | `js/render.js` (`POP`, `SWELL`, `CHIPS_A_FRAME`, `DROP`, `LANDING`) |
+| The flat effects over everything: shots in flight, the star where each lands, sparks, "+120", confetti, and how many of each may be alive | `js/fx.js` (`WHOLE`, `MAX_SPARKS` and the other caps at its top) |
+| The cartoon moments made of page elements: the level's card, the combo and its words, the shake, numbers counting up | `js/juice.js` (`COMBO_MS`); their look is `.intro`, `.combo`, `.banner.win`, `.tile` in `css/game.css`; when each is called, `js/main.js` |
 | Where crew aim (nearest the front, or nearest the point under a finger) | `aim()`, `aimDistance()` and `setAim()` in `js/logic.js` |
 | The lens above the thumb: its size, zoom and place, the rings on the cubes the crew would hit | `LENS_ZOOM`, `LENS_SIZE`, `LENS_LIFT` and `drawLens()` in `js/render.js` |
 | What shows first: on a slow connection the pads and crew are drawn before the 3D library (three.js, most of the download) arrives, with an outline where the sculpture will stand; a tap sends nobody and the rules wait until it is drawn | `loadStage()` and the stand-in `stage` in `js/main.js`, `.loading` in `css/game.css`, the `modulepreload` list in `index.html` |
@@ -193,6 +206,12 @@ To try a change on your own computer, serve the folder and open it (the page loa
 so opening `index.html` straight from the disk does not work):
 
     npx serve .
+
+To see the animations frame by frame at a phone's size, and how long a frame takes on the atom
+(both in headless Chromium, with Playwright from the repo or from `~/code`): `node tools/film.mjs
+/tmp/film` films each animation as PNGs, an MP4 and a strip of eight frames (`node tools/film.mjs
+/tmp/film win jam` just those), and `node tools/frames.mjs 20` times a frame on the atom with
+every pad firing, by file.
 
 The sculptures grow with the levels: the teaching levels keep their size (364 to 959 cubes), then
 from about 1,100 cubes on level 4 to 12,700 on the atom, level 20 (`scale` from 1 to 2.45), with
