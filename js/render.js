@@ -6,18 +6,31 @@
 // chips that fall away; the sculpture gives a little under fire, drops into place at a level's
 // start, and a colour cleared sends a ring out from under it.
 import * as THREE from 'three';
-import { camBack, yawRad } from './logic.js';
+import { camBack, yawRad, FLIGHT, TICK_RATE } from './logic.js';
 
 const CHIP_POOL = 1400;
 const PUFF_POOL = 48;
 const RING_POOL = 4;
 const CHIPS = 5;        // chips a cube bursts into (a pad fires up to 45 shots a second)
-const POP = 0.09;       // seconds a hit cube takes to pop
-const GLOW = 0.1;       // seconds a cube takes to glow white before its shot lands
+// Chips and puffs started in one frame at most. A big sculpture lands dozens of cubes a tick (several
+// shots a tick a pad, js/logic.js volleyFor), and without a cap their chips used the whole pool up in
+// a fraction of a second, so every chip was taken back long before it fell away; with it, the cubes
+// landing together share the frame's chips and each chip lives out its fall.
+const CHIPS_A_FRAME = 18;
+const PUFFS_A_FRAME = 2; // each puff is a draw of its own: on the atom 2 a frame keeps about 36 showing, under the pool of 48
+const PUFF_LIFE = 0.3;  // seconds a puff takes to swell and fade
+const RANGES_MAX = 48;  // past this many cubes changed in a frame, their buffer goes to the graphics card whole
+const POP = 0.12;       // seconds a hit cube takes to pop: a quick swell to a third past its size, then it shrinks to nothing, gathering speed
+const GLOW = FLIGHT / TICK_RATE / 3; // seconds a cube takes to glow white before its shot lands: the last third
+                        // of the shot's flight (js/fx.js NEAR), 67 ms at 45 ticks a second (0.1 s at 30)
+const SWELL = 0.1;      // how much a glowing cube swells before it is hit (a tenth bigger)
 const SHADOW_Y = -1.2;  // the soft shadow on the floor nobody sees, under the floating sculpture
 const GRAVITY = 24;
-const DROP = 1.2;       // how high the sculpture drops from at a level's start: a short hop, so it never leaves the view
-const DROP_TIME = 0.26; // seconds it falls
+const DROP = 1.2;       // how high the sculpture drops from at a level's start, in cubes at least ...
+const DROP_PART = 0.2;  // ... and a fifth of its height: a short hop, so it never leaves the view
+const DROP_TIME = 0.34; // seconds it falls
+const LANDING = 3.4;    // how hard it squashes as it lands (a hit gives at most 1.2)
+const WOB_MAX = 0.14;   // the most it squashes or stretches, as a part of its height
 const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const tmpM = new THREE.Matrix4();
 const tmpV = new THREE.Vector3();
@@ -27,6 +40,7 @@ const tmpC = new THREE.Color();
 const white = new THREE.Color('#ffffff');
 const noTurn = new THREE.Quaternion();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const easeOutBack = t => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2; // past 1 a little, then back
 const easeOutCubic = t => 1 - (1 - t) ** 3;
 // Instance n of an instanced attribute (a matrix: 16 numbers, a colour: 3) has changed: only the
 // instances that changed go to the graphics card this frame (three.js merges neighbouring ones).
@@ -110,6 +124,10 @@ export class Stage {
     this.flashes = new Map(); // instance -> seconds glowing
     this.pops = [];           // instances popping: { id, t }
     this.drop = null;         // the sculpture dropping into place at a level's start: seconds so far
+    this.onLand = null;       // called once as the sculpture lands at a level's start (js/main.js)
+    this.chipsLeft = CHIPS_A_FRAME; // chips and puffs this frame may still start
+    this.puffsLeft = PUFFS_A_FRAME;
+    this.big = 1;             // how much bigger chips fly on a big sculpture (load())
     this.resize();
   }
 
@@ -167,6 +185,9 @@ export class Stage {
     const rad = reach + 0.5;
     this.shadow.scale.set(rad * 2, rad * 2, 1); // fades out at its edges, so it is never cut off
     this.size = { top, reach, rad };
+    // The atom is about six times as wide as the doughnut and drawn that much smaller: its chips are
+    // made bigger and thrown faster to match, so they read on a phone.
+    this.big = Math.max(1, reach / 9);
     this.flashes.clear();
     this.pops.length = 0;
     this.wob = this.wobV = 0;
@@ -187,6 +208,10 @@ export class Stage {
     if (this.idOf) for (const id of this.idOf) if (id >= 0) n++;
     return n;
   }
+
+  // The effects alive in the 3D scene now (window.crumble.effects in js/main.js): chips that may be
+  // flying, cubes popping and glowing, puffs showing. Each is capped by its pool or by the rules.
+  get effects() { return { chips: this.chipSpan, pops: this.pops.length, glows: this.flashes.size, puffs: this.puffs.filter(p => p.visible).length }; }
 
   clearChips() {
     for (let k = 0; k < CHIP_POOL; k++) {
@@ -256,15 +281,17 @@ export class Stage {
     changed(this.mesh.instanceMatrix, n, 16);
   }
 
-  // A shot is about to land on cube i: it glows white and swells a little (js/main.js starts this
-  // in the shot's last third).
+  // A shot is about to land on cube i: it glows white and swells (js/main.js starts this in the
+  // shot's last third), as a cartoon thing gathers itself before it bursts.
   flash(i) {
     const id = this.idOf[i];
     if (id >= 0 && !this.flashes.has(id)) this.flashes.set(id, 0);
   }
 
-  // The rules landed a shot on cube i: it pops now, with a puff, and bursts into chips.
-  hit(i) {
+  // The rules landed a shot on cube i: it pops now, with a puff, and bursts into chips. `together`
+  // is how many cubes land in this tick: they share the frame's chips (CHIPS_A_FRAME), each at
+  // least one while any are left.
+  hit(i, together = 1) {
     const id = this.idOf[i];
     if (id < 0) return;
     this.idOf[i] = -1;
@@ -273,10 +300,15 @@ export class Stage {
     this.pops.push({ id, t: 0 });
     const color = this.colors[this.model.cells[i] - 1];
     const p = this.world(i, new THREE.Vector3());
-    this.burst(p, color, calm() ? 4 : CHIPS);
-    this.puff(p, color);
-    if (!calm() && this.wob > -0.03) this.wobV = Math.max(-1.2, this.wobV - 0.35); // a hit gives a little, never much
+    const n = Math.min(this.chipsLeft, calm() ? 4 : Math.max(1, Math.min(CHIPS, Math.round(CHIPS_A_FRAME / together / Math.sqrt(this.big)))));
+    if (n > 0) { this.burst(p, color, n); this.chipsLeft -= n; }
+    if (this.puffsLeft > 0) { this.puffsLeft--; this.puff(p, color); }
+    if (!calm() && this.wob > -0.03 && this.wobV > -1.2) this.wobV = Math.max(-1.2, this.wobV - 0.35); // a hit gives a little, never much, and never cuts a bigger shove short (kick())
   }
+
+  // A shove from outside (js/main.js): the sculpture squashes by `v` (a hit is 0.35, a landing
+  // LANDING) and springs back.
+  kick(v) { if (!calm()) this.wobV = Math.min(this.wobV, -v); }
 
   // Cube i is gone: the buried cubes next to it are in the open now, so they are drawn.
   uncover(i) {
@@ -293,8 +325,9 @@ export class Stage {
   }
 
   // `n` chips of `color` from world point p: thrown outward from the sculpture's middle and a
-  // little toward the camera, in shades of the colour.
+  // little toward the camera, in bright shades of the colour.
   burst(p, color, n) {
+    const fast = Math.sqrt(this.big);
     const out = tmpV.set(p.x, 0, p.z);
     if (out.lengthSq() < 1e-6) out.set(0, 0, 1);
     out.normalize();
@@ -303,14 +336,15 @@ export class Stage {
       const c = this.chipState[this.chipNext];
       const id = this.chipNext;
       this.chipNext = (this.chipNext + 1) % CHIP_POOL;
-      c.life = c.max = 0.65 + Math.random() * 0.45;
-      c.size = 0.4 + Math.random() * 0.6;
+      c.life = c.max = (0.65 + Math.random() * 0.45) / Math.min(1.6, Math.sqrt(this.big)); // a big sculpture's chips are bigger, so they go sooner
+      c.size = (0.45 + Math.random() * 0.6) * Math.min(2.2, this.big ** 0.7);
       c.p.copy(p);
       c.v.set(
         out.x * 2.8 + cx * 0.8 + (Math.random() - 0.5) * 4,
         3 + cy * 1.2 + Math.random() * 4,
         out.z * 2.8 + cz * 0.8 + (Math.random() - 0.5) * 4,
-      );
+      ).multiplyScalar(fast);
+      c.fall = GRAVITY * this.big;
       c.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
       c.w.set((Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18);
       this.chips.setColorAt(id, tmpC.copy(color).offsetHSL(0, 0, (Math.random() - 0.5) * 0.18));
@@ -323,8 +357,9 @@ export class Stage {
     const s = this.puffs[this.puffNext];
     this.puffNext = (this.puffNext + 1) % PUFF_POOL;
     s.position.copy(p);
-    s.material.color.copy(color).lerp(white, 0.65);
-    s.life = 0.28; s.visible = true;
+    s.material.color.copy(color).lerp(white, 0.7);
+    s.material.rotation = Math.random() * Math.PI * 2;
+    s.life = PUFF_LIFE; s.visible = true; s.size = Math.min(2.4, this.big ** 0.6);
   }
 
   // A colour's last cube went: a ring of that colour out from under the sculpture, and a fountain of
@@ -337,24 +372,33 @@ export class Stage {
     r.material.color.copy(color);
     r.life = 0.75; r.visible = true;
     if (calm()) return;
-    for (let k = 0; k < 18; k++) {
-      const a = (k / 18) * Math.PI * 2;
+    this.kick(2.4); // the whole sculpture jumps a little
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
       tmpS.set(Math.cos(a) * this.size.rad * 0.9, 0.2, Math.sin(a) * this.size.rad * 0.9);
       this.burst(tmpS.clone(), color, 1);
     }
   }
 
-  // Big finale: chips of every colour burst out of where the sculpture was.
+  // Big finale: chips of every colour burst out of where the sculpture was, and rings of its
+  // colours spread out under it.
   finale() {
     const rad = this.size ? this.size.rad : 3, top = this.size ? this.size.top : 5;
-    for (let k = 0; k < (calm() ? 40 : 140); k++) {
+    for (let q = 0; q < RING_POOL && this.colors?.length; q++) {
+      const r = this.rings[this.ringNext];
+      this.ringNext = (this.ringNext + 1) % RING_POOL;
+      r.material.color.copy(this.colors[q % this.colors.length]);
+      r.life = 0.75 + q * 0.12; r.visible = true;
+    }
+    for (let k = 0; k < (calm() ? 40 : 180); k++) {
       const c = this.chipState[this.chipNext];
       const id = this.chipNext;
       this.chipNext = (this.chipNext + 1) % CHIP_POOL;
       c.life = c.max = 1.2 + Math.random() * 0.9;
       c.size = 0.6 + Math.random() * 0.8;
       c.p.set((Math.random() - 0.5) * rad, Math.random() * top, (Math.random() - 0.5) * rad);
-      c.v.set((Math.random() - 0.5) * 12, 5 + Math.random() * 10, (Math.random() - 0.5) * 12);
+      c.v.set((Math.random() - 0.5) * 14, 5 + Math.random() * 12, (Math.random() - 0.5) * 14).multiplyScalar(Math.sqrt(this.big));
+      c.fall = GRAVITY * this.big;
       c.w.set((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16);
       this.chips.setColorAt(id, this.colors[k % this.colors.length]);
       changed(this.chips.instanceColor, id, 3);
@@ -363,24 +407,30 @@ export class Stage {
   }
 
   update(dt) {
+    this.chipsLeft = CHIPS_A_FRAME; this.puffsLeft = PUFFS_A_FRAME; // for the shots the next frame lands
     this.spin.rotation.y = this.yaw;
     // The sculpture gives under fire and springs back (squashing from its base).
     if (this.wob || this.wobV) {
       this.wobV += (-260 * this.wob - 16 * this.wobV) * dt;
-      this.wob = Math.max(-0.09, Math.min(0.09, this.wob + this.wobV * dt));
+      this.wob = Math.max(-WOB_MAX, Math.min(WOB_MAX, this.wob + this.wobV * dt));
       if (Math.abs(this.wob) < 1e-4 && Math.abs(this.wobV) < 1e-3) this.wob = this.wobV = 0;
       this.sculpt.scale.set(1 - this.wob * 0.5, 1 + this.wob, 1 - this.wob * 0.5);
     }
     this.frame();
     this.spin.updateMatrixWorld(true);
     if (this.drop !== null) {
-      // Falling as things fall, then a squash and a puff of dust where it lands.
+      // Falling as things fall, stretched by its speed, then a big squash and a puff of dust where
+      // it lands (and js/main.js's thump).
       this.drop += dt;
       const t = Math.min(1, this.drop / DROP_TIME);
-      this.sculpt.position.y = DROP * (1 - t * t);
+      this.sculpt.position.y = Math.max(DROP, (this.size?.top || 0) * DROP_PART) * (1 - t * t);
+      const st = 0.1 * t * t;
+      this.sculpt.scale.set(1 - st * 0.5, 1 + st, 1 - st * 0.5);
       if (t >= 1) {
         this.drop = null;
-        this.wobV = -2.2;
+        this.sculpt.scale.set(1, 1, 1);
+        this.wob = 0; this.wobV = -LANDING;
+        this.onLand?.();
         if (this.size) {
           const r = this.rings[this.ringNext];
           this.ringNext = (this.ringNext + 1) % RING_POOL;
@@ -394,7 +444,7 @@ export class Stage {
       for (const [id, t0] of this.flashes) {
         if (t0 >= GLOW) continue;
         const t = Math.min(GLOW, t0 + dt);
-        this.place(id, 1 + (t / GLOW) * 0.06, 0);
+        this.place(id, 1 + easeOutBack(t / GLOW) * SWELL, 0);
         tmpC.copy(this.colors[this.model.cells[this.cellOf[id]] - 1]).lerp(white, Math.min(1, (t / GLOW) * 0.85));
         this.mesh.setColorAt(id, tmpC);
         changed(this.mesh.instanceColor, id, 3);
@@ -407,7 +457,7 @@ export class Stage {
         p.t += dt;
         if (p.t >= POP) { this.mesh.setMatrixAt(p.id, ZERO); changed(this.mesh.instanceMatrix, p.id, 16); this.pops.splice(k, 1); continue; }
         const e = p.t / POP;
-        this.place(p.id, 1.06 + 0.16 * e - 1.2 * e * e, 0);
+        this.place(p.id, e < 0.35 ? 1 + SWELL + (0.33 - SWELL) * easeOutCubic(e / 0.35) : 1.33 * (1 - ((e - 0.35) / 0.65) ** 1.6), 0);
         this.mesh.setColorAt(p.id, white);
         changed(this.mesh.instanceColor, p.id, 3);
       }
@@ -421,10 +471,12 @@ export class Stage {
       if (c.life <= 0) continue;
       c.life -= dt;
       if (c.life <= 0) { this.chips.setMatrixAt(k, ZERO); continue; }
-      c.v.y -= GRAVITY * dt;
+      c.v.y -= (c.fall || GRAVITY) * dt;
       c.p.addScaledVector(c.v, dt);
       c.r.x += c.w.x * dt; c.r.y += c.w.y * dt; c.r.z += c.w.z * dt;
-      const s = c.size * Math.min(1, (c.life / c.max) * 3);
+      // It pops out a little past its size in its first moment, then shrinks away at the end.
+      const age = c.max - c.life;
+      const s = c.size * Math.min(1, (c.life / c.max) * 3) * (age < 0.08 ? 0.4 + (age / 0.08) * 0.85 : age < 0.16 ? 1.25 - ((age - 0.08) / 0.08) * 0.25 : 1);
       tmpQ.setFromEuler(c.r);
       tmpM.compose(c.p, tmpQ, tmpS.set(s, s, s));
       this.chips.setMatrixAt(k, tmpM);
@@ -440,19 +492,22 @@ export class Stage {
       if (!s.visible) continue;
       s.life -= dt;
       if (s.life <= 0) { s.visible = false; continue; }
-      const e = 1 - s.life / 0.28;
-      s.scale.setScalar(0.6 + easeOutCubic(e) * 1.8);
-      s.material.opacity = 0.85 * (1 - e) * (1 - e);
+      const e = 1 - s.life / PUFF_LIFE;
+      s.scale.setScalar((0.5 + easeOutBack(Math.min(1, e * 1.6)) * 1.9) * (s.size || 1));
+      s.material.opacity = 0.9 * (1 - e) * (1 - e);
     }
     for (const r of this.rings) {
       if (!r.visible) continue;
       r.life -= dt;
       if (r.life <= 0) { r.visible = false; continue; }
-      const e = 1 - r.life / 0.75;
+      const e = Math.max(0, 1 - r.life / 0.75);
       const s = rad * (0.35 + easeOutCubic(e) * 0.65); // out to the sculpture's reach, never past the stage's edges
       r.scale.set(s, s, 1);
-      r.material.opacity = 0.9 * (1 - e);
+      r.material.opacity = r.life > 0.75 ? 0 : 0.9 * (1 - e); // a finale ring waiting its turn (finale()) is not seen yet
     }
+    // Hundreds of cubes popping and glowing at once (the atom at 3x): one upload of the whole buffer
+    // costs the graphics card less than hundreds of small ones, each a call of its own.
+    for (const a of [this.mesh?.instanceMatrix, this.mesh?.instanceColor]) if (a && a.updateRanges.length > RANGES_MAX) a.clearUpdateRanges();
     this.renderer.render(this.scene, this.camera);
   }
 }

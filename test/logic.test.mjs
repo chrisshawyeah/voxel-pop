@@ -1260,7 +1260,10 @@ test('a win with every level showing: the next level waits for the page to close
       let state = 'play', gen = 1, current = 2, clearedMask = 0, cleanMask = 0, att = { undos: 1 }, L, jamClock = 0, winClock = 0, clock = 0, partyTimer = 0;
       const noop = () => {}, wonOn = [], bestStars = [0, 0, 0, 0, 0, 0], LEVELS = bestStars.map(() => ({ name: 'L' }));
       const LAST = 5, ALL = 63, NEXT_AFTER = 2400, PRINTS_KEY = 'p', CLEARED_KEY = 'c', CLEAN_KEY = 'k', STARS_KEY = 's', SAVE_KEY = 'v';
-      const $ = () => ({}), store = { set: noop }, stage = { finale: noop }, fx = { party: noop }, buzz = { tick: noop }, sound = { win: noop, unlock: noop };
+      const $ = () => ({}), store = { set: noop }, stage = { finale: noop }, fx = { party: noop, floats: [] }, buzz = { tick: noop }, sound = { win: noop, unlock: noop, start: noop };
+      // The cartoon moments (js/juice.js) and the reduced-motion test the win and a level's start call.
+      const juice = { shake: noop, hush: noop, resetCombo: noop, stopCounters: noop, intro: noop, hideIntro: noop }, calm = () => true, stageReady = true;
+      let fullOf = null;
       const closePreview = noop, inspect = noop, teach = noop, forgetAttempt = noop, shapeOf = noop, showStar = noop, sayWon = noop, ending = noop;
       const starsFor = () => 2, bit = n => 2 ** n, setTimeout = fn => env.timers.push(fn);
       const levelsBox = {
@@ -1268,7 +1271,7 @@ test('a win with every level showing: the next level waits for the page to close
         close() { this.open = false; env.fired.push(...env.heard.splice(0)); },
         addEventListener(type, fn, o) { if (type === 'close' && o.once) env.heard.push(fn); },
       };
-      const R = { Attempt: class {} }, buildLevel = () => ({}), savedAttempt = () => null, saveAttempt = noop, syncAddress = noop;
+      const R = { Attempt: class {} }, buildLevel = () => ({ board: { columns: [] } }), savedAttempt = () => null, saveAttempt = noop, syncAddress = noop;
       const lessonBreak = noop, showBoard = noop, lookAtBoard = noop, say = noop, showPower = noop;
       let armed = null; // the power-up's button (win() puts an armed one away)
       const reloadAt = n => { state = 'gone'; env.starts.push([n, 'reload']); return true; };
@@ -1480,7 +1483,7 @@ test('under every level nothing moves or is drawn, and no confetti piles up behi
   const ending = new Function('env', `
     let state = 'play', clearedMask = 0, allCleared = 0, cleanMask = 0, partyTimer = 0;
     const gen = 1, ALL = 3, DONE_KEY = 'd', CLEARED_KEY = 'c', SAVE_KEY = 's', LEVELS = [{}, {}];
-    const noop = () => {}, store = { set: noop }, sound = { allClear: noop }, say = noop, $ = () => ({}), bit = n => 2 ** n;
+    const noop = () => {}, store = { set: noop }, sound = { allClear: noop }, say = noop, $ = () => ({}), bit = n => 2 ** n, showPower = noop;
     const fx = { party: () => env.parties++ }, stage = { finale: noop };
     const setTimeout = fn => { env.later = fn; return 1; };
     const levelsBox = { get open() { return env.open; } }, document = { get visibilityState() { return env.hidden ? 'hidden' : 'visible'; } };
@@ -1600,7 +1603,7 @@ test('chips an undo clears leave the screen even when a shot lands before the ne
     m.clearUpdateRanges(); sent = m.version;
   };
   const s = Object.assign(Object.create(Stage.prototype), {
-    chips, chipNext: 0, chipSpan: 0, puffs: [], rings: [], yaw: 0, pitch: 0.39, wob: 0, wobV: 0, drop: null,
+    chips, chipNext: 0, chipSpan: 0, puffs: [], rings: [], yaw: 0, pitch: 0.39, wob: 0, wobV: 0, drop: null, big: 1,
     mesh: null, flashes: new Map(), pops: [], size: null, lens: null, spin: new THREE.Group(), sculpt: new THREE.Group(),
     renderer: { render: draw },
     chipState: Array.from({ length: 1400 }, () => ({ life: 0, max: 1, size: 1, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3() })),
@@ -1813,8 +1816,18 @@ test('a bigger sculpture fires more shots a tick, one cube each, so it plays in 
 });
 
 test('a sculpture at scale 1 is cube for cube what it was, and a bigger one keeps its colours and grows its cubes', () => {
+  // Each one's size, cubes and colours at scale 1, printed as they were before a sculpture could be
+  // built bigger (js/models.js at 0233f52).
+  const was = { atom: '1v2yq9q.12236', pagoda: 'xd0zbe.11098', donut: '1vefr2l.1626' };
+  const print = m => {
+    const t = JSON.stringify([m.sx, m.sy, m.sz, Array.from(m.cells).join(''), m.names]);
+    let h = 0x811c9dc5;
+    for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
+    return `${(h >>> 0).toString(36)}.${t.length}`;
+  };
   for (const name of ['atom', 'pagoda', 'donut']) {
-    const a = MODELS[name](), b = MODELS[name](2);
+    const a = MODELS[name](1), b = MODELS[name](2);
+    assert.equal(print(a), was[name], `${name} at scale 1 is what it was`);
     assert.deepEqual(b.names, a.names, name);
     const n = m => m.cells.reduce((k, v) => k + (v ? 1 : 0), 0);
     assert.ok(n(b) > 6 * n(a) && n(b) < 10 * n(a), `${name}: ${n(a)} cubes, then ${n(b)}`);
@@ -1837,7 +1850,8 @@ const measured = []; // per level: the forecast follower's rate and the backtrac
 // once as the machine has cores less one (LEVEL_WORKERS sets it): only the levels whose tests this run
 // will run (--test-name-pattern and --test-skip-pattern, as node --test passes them on).
 const levelName = (n, def) => `level ${n + 1} (${def.name}) is dealt as stored and the planning player wins it`;
-const flags = name => process.execArgv.filter(a => a.startsWith(`--${name}=`)).map(a => { const v = a.slice(name.length + 3); const m = /^\/(.*)\/([a-z]*)$/.exec(v); return m ? new RegExp(m[1], m[2]) : new RegExp(v); });
+// Each pattern given as --name=pattern or as --name pattern (node takes both).
+const flags = name => process.execArgv.flatMap((a, k, all) => (a.startsWith(`--${name}=`) ? [a.slice(name.length + 3)] : a === `--${name}` && k + 1 < all.length ? [all[k + 1]] : [])).map(v => { const m = /^\/(.*)\/([a-z]*)$/.exec(v); return m ? new RegExp(m[1], m[2]) : new RegExp(v); });
 const wanted = n => { const name = levelName(n, LEVELS[n]), only = flags('test-name-pattern'), skip = flags('test-skip-pattern'); return (!only.length || only.some(r => r.test(name))) && !skip.some(r => r.test(name)); };
 let pool = null;
 function measures(n) {
@@ -1849,10 +1863,13 @@ function measures(n) {
       const k = queue.shift();
       if (k === undefined) return;
       const w = new Worker(new URL('./level-worker.mjs', import.meta.url), { workerData: k });
-      w.once('message', m => { pool.get(k).resolve(m); w.terminate(); go(); });
-      w.once('error', e => { pool.get(k).reject(e); go(); });
+      let over = false; // the first of its answer, its error or its end counts, and the next level starts
+      const end = f => { if (!over) { over = true; f(); go(); } };
+      w.once('message', m => end(() => { pool.get(k).resolve(m); w.terminate(); }));
+      w.once('error', e => end(() => pool.get(k).reject(e)));
+      w.once('exit', code => end(() => pool.get(k).reject(new Error(`level ${k + 1}'s worker ended (exit ${code}) without measuring it`))));
     };
-    for (const k of queue) { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); pool.set(k, { promise, resolve, reject }); }
+    for (const k of queue) { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); promise.catch(() => {}); pool.set(k, { promise, resolve, reject }); } // a level's test still sees its failure; one failing before its test runs does not end the run
     for (let i = 0; i < width; i++) go();
   }
   if (!pool.has(n)) pool.set(n, { promise: Promise.resolve(measureLevel(n)) });

@@ -1,17 +1,39 @@
-// The flat effects layer over everything: shots that home in on their cube, the flash as each
-// leaves its pad, the puff when a crew member leaves, and confetti.
+// The flat effects layer over everything, drawn in a cartoon style (round shapes with a dark ink
+// edge, white shines, four-point sparkles): shots that home in on their cube, the flash as each
+// leaves its pad, the star where it lands, sparks, the puff when a crew member leaves, numbers that
+// float up, and confetti. Everything here is capped, so a big sculpture firing hundreds of shots a
+// second never piles effects up: shots by the rules themselves (each one is a shot in the air), the
+// rest by the counts below, the oldest giving way first.
 
-const NEAR = 2 / 3; // the cube starts to glow for the last third of a shot's flight (0.1 s)
-const TRAIL = 9;    // points kept of each shot's path, for its tail
+const NEAR = 2 / 3;   // the cube starts to glow for the last third of a shot's flight (js/render.js GLOW:
+                      // 67 ms, as a shot flies R.FLIGHT ticks, 0.2 s at 45 ticks a second)
+const TRAIL = 6;      // points kept of each shot's path, for its tail
+const WHOLE = 48;     // shots drawn whole (ink edge, tail, shine); past that, a big sculpture's
+                      // volleys, the rest are drawn as plain pellets, in one path per colour
+const MAX_RINGS = 80;
+const MAX_SPARKS = 240;
+const MAX_STARS = 36;   // the stars where shots land
+const STARS_A_FRAME = 2; // ... at most this many new ones a frame (a big sculpture lands 60 a tick)
+const MAX_FLOATS = 10;
+const MAX_CONFETTI = 360;
+const MAX_COMETS = 8;
+const INK = '#1f2547';
+const COLORS = ['#ff4b5c', '#ffd23f', '#36c46f', '#3f7cff', '#ff6fb3', '#9a5cf5', '#ff9a2e', '#1fc6bd'];
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export class Fx {
   constructor(canvas) {
     this.canvas = canvas;
     this.g = canvas.getContext('2d');
     this.shots = [];
-    this.rings = [];   // muzzle flashes and puffs: expanding rings that fade
+    this.rings = [];   // puffs and bursts: expanding rings that fade
     this.flashAt = new Map(); // when each pad (by its x) last flashed
     this.confetti = [];
+    this.sparks = [];  // small dots and four-point sparkles thrown out, falling or floating
+    this.stars = [];   // the cartoon star where a shot lands
+    this.floats = [];  // "+120" and the like, floating up
+    this.comets = [];  // sparkles flying from one place to another (a reward on its way)
+    this.starsNow = 0; // stars started this frame
     this.resize();
   }
 
@@ -28,43 +50,98 @@ export class Fx {
   // progress() says how far along it is, 0 to 1, and it is gone at 1, the tick the rules land it
   // (js/main.js pops the cube then). near() runs once, when it is NEAR of the way there.
   shoot(x, y, color, target, progress, near) {
-    this.shots.push({ x0: x, y0: y, color, target, progress, near, bend: (Math.random() - 0.5) * 90, trail: [] });
-    // A flash at the pad, at most one every 90 ms there (a pad can fire every tick).
+    this.shots.push({ x0: x, y0: y, color, target, progress, near, bend: (Math.random() - 0.5) * 90, trail: [], px: x, py: y });
+    // A flash at the pad, at most one every 90 ms there (a pad can fire every tick): a spark or two
+    // thrown up. No ring: it was drawn over the crew member's number.
     const key = Math.round(x), now = performance.now();
-    if (!(this.flashAt.get(key) > now - 90)) { this.flashAt.set(key, now); this.ring(x, y, color, 4, 18, 0.16, 3); }
+    if (!(this.flashAt.get(key) > now - 90)) {
+      this.flashAt.set(key, now);
+      this.spark(x, y - 6, color, 2, { speed: 140, up: 160, life: 0.28, size: 3 });
+    }
   }
 
   // A ring at (x, y) growing from r0 to r1 pixels over `life` seconds as it fades.
-  ring(x, y, color, r0, r1, life, width) {
-    if (this.rings.length > 80) this.rings.shift();
-    this.rings.push({ x, y, color, r0, r1, life, max: life, width, dots: 0 });
+  ring(x, y, color, r0, r1, life, width, dots = 0) {
+    if (this.rings.length >= MAX_RINGS) this.rings.shift();
+    this.rings.push({ x, y, color, r0, r1, life, max: life, width, dots });
   }
 
-  // A crew member leaves: a puff of its colour, with a few sparks thrown out.
+  // A crew member leaves: a puff of its colour, with sparkles thrown out.
   poof(x, y, color) {
-    this.ring(x, y, color, 10, 40, 0.32, 5);
-    this.rings[this.rings.length - 1].dots = 7;
+    this.ring(x, y, color, 10, 44, 0.36, 6, 7);
+    this.spark(x, y, color, 6, { speed: 260, up: 120, life: 0.55, size: 6, star: true });
+  }
+
+  // `n` sparks from (x, y): dots, or four-point sparkles with `star`, thrown out at about `speed`
+  // pixels a second and `up` more upward, falling with `fall` (pixels a second a second).
+  spark(x, y, color, n, { speed = 200, up = 0, life = 0.5, size = 4, star = false, fall = 700, colors = null } = {}) {
+    if (calm()) n = Math.min(n, 2);
+    for (let k = 0; k < n; k++) {
+      if (this.sparks.length >= MAX_SPARKS) this.sparks.shift();
+      const a = Math.random() * Math.PI * 2, v = speed * (0.45 + Math.random() * 0.75);
+      const l = life * (0.7 + Math.random() * 0.5);
+      this.sparks.push({
+        x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - up, life: l, max: l, fall,
+        size: size * (0.7 + Math.random() * 0.6), star, color: colors ? colors[k % colors.length] : color, spin: (Math.random() - 0.5) * 8, r: Math.random() * 3,
+      });
+    }
+  }
+
+  // A shot landed at (x, y): a white cartoon star with an edge of the cube's colour pops and
+  // goes, with a few sparks. A big volley lands dozens a tick, so only STARS_A_FRAME start a frame.
+  hit(x, y, color) {
+    if (this.starsNow >= STARS_A_FRAME) return;
+    this.starsNow++;
+    if (this.stars.length >= MAX_STARS) this.stars.shift();
+    this.stars.push({ x, y, color, life: 0.14, max: 0.14, rot: Math.random() * Math.PI, size: 9 + Math.random() * 3 });
+    this.spark(x, y, color, 2, { speed: 200, up: 80, life: 0.3, size: 3.5 });
+  }
+
+  // Words or a number floating up from (x, y), in heavy type with an ink edge: "+120" as a crew
+  // member finishes. It pops in bigger, settles, rises and fades.
+  float(text, x, y, color, size = 22) {
+    if (this.floats.length >= MAX_FLOATS) this.floats.shift();
+    this.floats.push({ text, x, y, color, size, life: 0.75, max: 0.75 });
+  }
+
+  // A sparkle flying from (x0, y0) to (x1, y1) over `life` seconds along a bow, trailing glitter;
+  // arrive() runs as it lands: a reward on its way to where it counts (a crew member's cubes to the
+  // progress bar, a power-up to its pad).
+  comet(x0, y0, x1, y1, color, life = 0.45, arrive = null) {
+    if (calm()) { arrive?.(); return; }
+    if (this.comets.length >= MAX_COMETS) { this.comets[0].arrive?.(); this.comets.shift(); }
+    this.comets.push({ x0, y0, x1, y1, color, life, max: life, arrive, bow: (Math.random() < 0.5 ? -1 : 1) * Math.min(90, Math.hypot(x1 - x0, y1 - y0) * 0.35) });
   }
 
   get busy() { return this.shots.length > 0; }
 
+  // Confetti for a win: a fountain from the middle, then a cannon from each lower corner, in
+  // squares, strips, dots and curls that flutter as they fall.
   party() {
-    const colors = ['#ff4b5c', '#ffd23f', '#36c46f', '#3f7cff', '#ff6fb3', '#9a5cf5', '#ff9a2e', '#1fc6bd'];
-    for (let k = 0; k < 140; k++) {
+    const n = calm() ? 40 : 120;
+    const piece = (x, y, vx, vy, k) => {
+      if (this.confetti.length >= MAX_CONFETTI) this.confetti.shift();
       this.confetti.push({
-        x: this.w / 2 + (Math.random() - 0.5) * 60, y: this.h * 0.38,
-        vx: (Math.random() - 0.5) * 900, vy: -300 - Math.random() * 700,
-        r: Math.random() * 6, vr: (Math.random() - 0.5) * 14,
-        w: 8 + Math.random() * 8, h: 4 + Math.random() * 5, color: colors[k % colors.length], life: 2.2 + Math.random(),
+        x, y, vx, vy, r: Math.random() * 6, vr: (Math.random() - 0.5) * 14, kind: k % 4,
+        w: 8 + Math.random() * 8, h: 4 + Math.random() * 5, color: COLORS[k % COLORS.length], life: 2.2 + Math.random(), wob: Math.random() * 6,
       });
+    };
+    for (let k = 0; k < n; k++) piece(this.w / 2 + (Math.random() - 0.5) * 60, this.h * 0.38, (Math.random() - 0.5) * 900, -300 - Math.random() * 700, k);
+    if (calm()) return;
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 60; k++) {
+        const a = -Math.PI / 2 - side * (0.35 + Math.random() * 0.4), v = 900 + Math.random() * 700;
+        piece(side < 0 ? -10 : this.w + 10, this.h * 0.72, Math.cos(a) * v, Math.sin(a) * v, k + 3);
+      }
     }
   }
 
   update(dt) {
     const g = this.g;
+    this.starsNow = 0;
     // Nothing drawn last frame and nothing to draw: the canvas is left alone, so the browser has no
     // full-screen layer to clear and send to the screen again (most frames have no shot or confetti).
-    const any = this.rings.length || this.shots.length || this.confetti.length;
+    const any = this.rings.length || this.shots.length || this.confetti.length || this.sparks.length || this.stars.length || this.floats.length || this.comets.length;
     if (!any && !this.drew) return;
     this.drew = any;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -88,6 +165,38 @@ export class Fx {
         }
       }
     }
+    this.drawShots(g);
+    this.drawStars(g, dt);
+    this.drawSparks(g, dt);
+    this.drawConfetti(g, dt);
+    this.drawFloats(g, dt);
+    this.drawComets(g, dt);
+    g.globalAlpha = 1;
+  }
+
+  drawComets(g, dt) {
+    for (let k = this.comets.length - 1; k >= 0; k--) {
+      const c = this.comets[k];
+      c.life -= dt;
+      if (c.life <= 0) { this.comets.splice(k, 1); c.arrive?.(); continue; }
+      const e = 1 - c.life / c.max, t = e * e * (3 - 2 * e);
+      // Along a bow to one side of the straight line, faster in the middle.
+      const nx = -(c.y1 - c.y0), ny = c.x1 - c.x0, d = Math.hypot(nx, ny) || 1, b = Math.sin(Math.PI * t) * c.bow;
+      const x = c.x0 + (c.x1 - c.x0) * t + (nx / d) * b, y = c.y0 + (c.y1 - c.y0) * t + (ny / d) * b;
+      if (Math.random() < 0.35) this.spark(x, y, c.color, 1, { speed: 30, life: 0.22, size: 2.5, fall: 60 });
+      g.save();
+      g.translate(x, y); g.rotate(e * 8);
+      g.globalAlpha = 1;
+      starPath(g, 4, 16, 5);
+      g.fillStyle = c.color; g.fill();
+      g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke();
+      g.restore();
+    }
+  }
+
+  drawShots(g) {
+    const lite = new Map(); // colour -> pellet points, drawn together at the end
+    let whole = 0;
     for (let k = this.shots.length - 1; k >= 0; k--) {
       const s = this.shots[k];
       const p = s.progress();
@@ -98,48 +207,166 @@ export class Fx {
       const end = s.target();
       if (!end) continue;
       if (p >= NEAR && s.near) { s.near(); s.near = null; }
-      const t = Math.max(0, p);
+      // A quick start that eases off and then dives in: out of the pad with a kick, slower over the
+      // top of its arc, and fast into the cube, ending on the tick the rules land it.
+      const q = Math.max(0, p), t = 0.4 * q + 0.6 * (q < 0.5 ? 0.5 * (1 - (1 - 2 * q) ** 2) : 0.5 + 0.5 * (2 * q - 1) ** 2);
       const mx = (s.x0 + end.x) / 2 + s.bend, my = Math.min(s.y0, end.y) - 40;
       const x = (1 - t) * (1 - t) * s.x0 + 2 * (1 - t) * t * mx + t * t * end.x;
       const y = (1 - t) * (1 - t) * s.y0 + 2 * (1 - t) * t * my + t * t * end.y;
+      const vx = x - s.px, vy = y - s.py;
+      s.px = x; s.py = y;
+      if (whole >= WHOLE) {
+        let pts = lite.get(s.color);
+        if (!pts) lite.set(s.color, (pts = []));
+        pts.push(x, y);
+        continue;
+      }
+      whole++;
       s.trail.push(x, y);
       if (s.trail.length > TRAIL * 2) s.trail.splice(0, 2);
-      // The tail: thin and faint at its end, as wide as the shot at its head.
-      g.strokeStyle = s.color;
+      // The tail: one tapered shape, thin at its end and as wide as the shot at its head.
       const n = s.trail.length / 2;
-      for (let q = 1; q < n; q++) {
-        const a = q / n;
-        g.globalAlpha = a * 0.7;
-        g.lineWidth = 1 + a * 7;
+      if (n > 1) {
+        g.globalAlpha = 0.55;
+        g.fillStyle = s.color;
         g.beginPath();
-        g.moveTo(s.trail[q * 2 - 2], s.trail[q * 2 - 1]);
-        g.lineTo(s.trail[q * 2], s.trail[q * 2 + 1]);
-        g.stroke();
+        for (let i = 0; i < n; i++) {
+          const [ax, ay] = this.tailPoint(s.trail, i, n);
+          if (i) g.lineTo(ax, ay); else g.moveTo(ax, ay);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const [ax, ay] = this.tailPoint(s.trail, i, n, -1);
+          g.lineTo(ax, ay);
+        }
+        g.fill();
       }
-      // A glow, then a white core with the colour inside.
-      g.globalAlpha = 0.28;
-      g.fillStyle = s.color;
-      g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2); g.fill();
+      // The pellet: stretched along its way the faster it goes, squashed across, with an ink edge
+      // and a white shine.
+      const sp = Math.hypot(vx, vy), st = Math.min(1.9, 1 + sp / 28), ang = Math.atan2(vy, vx);
+      g.save();
+      g.translate(x, y); g.rotate(ang); g.scale(st, 1 / Math.sqrt(st));
       g.globalAlpha = 1;
+      g.fillStyle = s.color; g.strokeStyle = INK; g.lineWidth = 2 / Math.sqrt(st);
+      g.beginPath(); g.arc(0, 0, 6.5, 0, Math.PI * 2); g.fill(); g.stroke();
       g.fillStyle = '#fff';
-      g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
-      g.fillStyle = s.color;
-      g.beginPath(); g.arc(x, y, 3.6, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(-1.5, -2.2, 2.2, 0, Math.PI * 2); g.fill();
+      g.restore();
     }
+    g.globalAlpha = 1;
+    for (const [color, pts] of lite) {
+      g.fillStyle = color;
+      g.beginPath();
+      for (let i = 0; i < pts.length; i += 2) { g.moveTo(pts[i] + 4.5, pts[i + 1]); g.arc(pts[i], pts[i + 1], 4.5, 0, Math.PI * 2); }
+      g.fill();
+    }
+  }
+
+  // Point i of a tail of n, offset to one side (side 1) or the other (-1) by its half width.
+  tailPoint(tr, i, n, side = 1) {
+    const x = tr[i * 2], y = tr[i * 2 + 1];
+    const j = Math.min(n - 1, i + 1), h = Math.max(0, i - 1);
+    let dx = tr[j * 2] - tr[h * 2], dy = tr[j * 2 + 1] - tr[h * 2 + 1];
+    const d = Math.hypot(dx, dy) || 1;
+    dx /= d; dy /= d;
+    const w = (0.5 + 5.5 * (i / (n - 1))) * side;
+    return [x - dy * w, y + dx * w];
+  }
+
+  drawStars(g, dt) {
+    for (let k = this.stars.length - 1; k >= 0; k--) {
+      const s = this.stars[k];
+      s.life -= dt;
+      if (s.life <= 0) { this.stars.splice(k, 1); continue; }
+      const e = 1 - s.life / s.max;
+      // Pops out past its size, then shrinks away.
+      const sc = e < 0.3 ? 0.4 + (e / 0.3) * 0.8 : 1.2 * (1 - (e - 0.3) / 0.7) ** 0.7;
+      g.save();
+      g.translate(s.x, s.y); g.rotate(s.rot + e * 0.8); g.scale(sc, sc);
+      g.globalAlpha = 1;
+      starPath(g, 8, s.size, s.size * 0.5);
+      g.fillStyle = '#fff'; g.fill();
+      g.lineWidth = 3; g.strokeStyle = s.color; g.stroke();
+      g.restore();
+    }
+  }
+
+  drawSparks(g, dt) {
+    for (let k = this.sparks.length - 1; k >= 0; k--) {
+      const s = this.sparks[k];
+      s.life -= dt;
+      if (s.life <= 0) { this.sparks.splice(k, 1); continue; }
+      s.vy += s.fall * dt; s.vx *= Math.pow(0.3, dt); s.vy *= Math.pow(0.6, dt);
+      s.x += s.vx * dt; s.y += s.vy * dt; s.r += s.spin * dt;
+      const e = s.life / s.max, size = s.size * Math.min(1, e * 2.5);
+      g.globalAlpha = Math.min(1, e * 3);
+      g.fillStyle = s.color;
+      if (s.star) {
+        g.save(); g.translate(s.x, s.y); g.rotate(s.r);
+        starPath(g, 4, size * 1.6, size * 0.45);
+        g.fill();
+        g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke();
+        g.restore();
+      } else {
+        g.beginPath(); g.arc(s.x, s.y, size, 0, Math.PI * 2); g.fill();
+      }
+    }
+  }
+
+  drawConfetti(g, dt) {
     for (let k = this.confetti.length - 1; k >= 0; k--) {
       const c = this.confetti[k];
       c.life -= dt;
       if (c.life <= 0 || c.y > this.h + 40) { this.confetti.splice(k, 1); continue; }
       c.vy += 900 * dt; c.vx *= Math.pow(0.5, dt); c.vy *= Math.pow(0.7, dt);
-      c.x += c.vx * dt; c.y += c.vy * dt; c.r += c.vr * dt;
+      c.wob += dt * 9;
+      c.x += (c.vx + Math.sin(c.wob) * 40) * dt; c.y += c.vy * dt; c.r += c.vr * dt;
       g.save();
       g.translate(c.x, c.y); g.rotate(c.r);
-      g.scale(1, Math.cos(c.r * 1.7));
-      g.fillStyle = c.color;
+      g.fillStyle = c.color; g.strokeStyle = c.color;
       g.globalAlpha = Math.min(1, c.life);
-      g.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+      if (c.kind === 1) { // a dot
+        g.beginPath(); g.arc(0, 0, c.h * 0.8, 0, Math.PI * 2); g.fill();
+      } else if (c.kind === 2) { // a curl
+        g.lineWidth = 3;
+        g.beginPath(); g.moveTo(-c.w / 2, 0); g.quadraticCurveTo(-c.w / 4, -c.h * Math.sin(c.wob), 0, 0); g.quadraticCurveTo(c.w / 4, c.h * Math.sin(c.wob), c.w / 2, 0); g.stroke();
+      } else { // a square or a strip, turning over as it falls
+        g.scale(1, Math.cos(c.r * 1.7));
+        g.fillRect(-c.w / 2, -c.h / 2, c.kind === 3 ? c.w * 1.4 : c.w, c.h);
+      }
       g.restore();
     }
-    g.globalAlpha = 1;
   }
+
+  drawFloats(g, dt) {
+    for (let k = this.floats.length - 1; k >= 0; k--) {
+      const f = this.floats[k];
+      f.life -= dt;
+      if (f.life <= 0) { this.floats.splice(k, 1); continue; }
+      const e = 1 - f.life / f.max;
+      const sc = e < 0.15 ? 0.5 + (e / 0.15) * 0.75 : e < 0.3 ? 1.25 - ((e - 0.15) / 0.15) * 0.25 : 1;
+      g.save();
+      g.translate(f.x, f.y - 46 * (1 - (1 - e) ** 2)); g.scale(sc, sc);
+      g.globalAlpha = e > 0.7 ? (1 - e) / 0.3 : 1;
+      g.font = `900 ${f.size}px ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineWidth = 5; g.strokeStyle = INK; g.strokeText(f.text, 0, 0);
+      g.fillStyle = f.color; g.fillText(f.text, 0, 0);
+      g.restore();
+    }
+  }
+
+  // How many of each effect are alive now (window.crumble.effects, for the checks).
+  get counts() {
+    return { shots: this.shots.length, rings: this.rings.length, sparks: this.sparks.length, stars: this.stars.length, floats: this.floats.length, confetti: this.confetti.length, comets: this.comets.length };
+  }
+}
+
+// A star of `points` points, from radius `outer` to `inner`, as the current path.
+function starPath(g, points, outer, inner) {
+  g.beginPath();
+  for (let k = 0; k < points * 2; k++) {
+    const r = k % 2 ? inner : outer, a = (k / (points * 2)) * Math.PI * 2 - Math.PI / 2;
+    if (k) g.lineTo(Math.cos(a) * r, Math.sin(a) * r); else g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  g.closePath();
 }
