@@ -18,8 +18,10 @@ import * as R from './logic.js';
 
 export const FLING = 2.4;    // the fastest turn a flick leaves, radians a second
 export const REST = 0.9;     // seconds the sculpture stays still after a drag before turning on its own
-export const YAW_FOLLOW = 8; // turning steps (0.7 degrees) the hand moves before the board takes the new view
-export const GLIDE = 12;     // a jump of the board's view closes on the screen at this rate (about 0.2 s)
+export const YAW_FOLLOW = 5; // turning steps (0.44 degrees) the hand moves before the board takes the new view (8 until 2dec)
+// A jump of the board's view closes on the screen at this rate, about 0.13 s: 12 until 2dec, half
+// again as fast since, as the ticks are.
+export const GLIDE = 18;
 
 export const wrapPi = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 export const tilted = p => Math.max(R.PITCH_MIN, Math.min(R.PITCH_MAX, p));
@@ -72,7 +74,23 @@ export function handFrame(look, dt, att, playing) {
 // sculpture's own turn comes back one step every other tick. A view set is also the height the
 // camera comes back to (R.setView), so while the camera has swung away for crew who wait the turn
 // waits too, and the camera still comes back to the height the player left it at.
-export function beforeTick(look, att, at = null) {
+// `part` is how far into this frame the tick falls (0 to 1) and `dt` the frame's length at normal
+// speed, its seconds times the pace (js/main.js tick()): the hand moves in real time and the screen shows it once a frame, so the board takes the
+// view the hand had at that moment, that far from where the frame before showed it (look.fromY,
+// look.fromP, boardFrame) to where this one does. Every tick then sees the hand's speed over one
+// tick, however the ticks fall in frames (2dec: at 45 ticks a second, one frame of 1/60 s in four
+// runs no tick, and the tick after it saw the turn of two frames, half again a tick's), which is how
+// the rules tell a fast turn (R.WHIRL), and the screen is that frame's move ahead of the board at
+// most. A hand that moved faster than HELD_TURN or HELD_TILT over the frame (four times as fast at
+// 4x, where a flick never holds) is taken where the screen shows it now, as before: each tick then sees at least a frame of a move every tick holds for
+// anyway, so a tick at the very start of the frame does not fire from a view the screen has left
+// (2dec: in tools/screen-check.mjs a swipe's first tick fired so, and its shot landed turned 125
+// degrees away).
+// They are the speeds at which a tick that sees three quarters of a tick's move (one frame of 1/60 s)
+// still sees more than WHIRL steps of turn, or a whole step of height.
+export const HELD_TURN = (4 / 3) * R.yawRad(R.WHIRL) * R.TICK_RATE; // radians a second, 1.1
+export const HELD_TILT = (4 / 3) * ((R.PITCH_MAX - R.PITCH_MIN) / (R.PITCH_STEPS - 1)) * R.TICK_RATE; // 1.8
+export function beforeTick(look, att, at = null, part = 1, dt = 0) {
   const st = att.board;
   if (look.hand === 'auto') return;
   if (look.hand === 'ramp') {
@@ -82,7 +100,10 @@ export function beforeTick(look, att, at = null) {
   }
   // Held, the rules look from exactly where the sculpture stands, so the board follows the hand to
   // within YAW_FOLLOW steps (under a degree), not every step, to keep the saved views few.
-  const y = R.yawUnits(look.yaw), p = R.pitchUnits(look.pitch);
+  const was = look.fromY !== undefined && part < 1 && dt > 0 &&
+    Math.abs(look.yaw - look.fromY) <= HELD_TURN * dt && Math.abs(look.pitch - look.fromP) <= HELD_TILT * dt;
+  const y = R.yawUnits(was ? look.fromY + (look.yaw - look.fromY) * part : look.yaw);
+  const p = R.pitchUnits(was ? look.fromP + (look.pitch - look.fromP) * part : look.pitch);
   const dy = Math.abs(((y - st.yaw + R.YAW_STEPS / 2) % R.YAW_STEPS + R.YAW_STEPS) % R.YAW_STEPS - R.YAW_STEPS / 2);
   if (st.spin || p !== st.pitch || dy >= YAW_FOLLOW || !sameAim(st.aimAt, at)) att.view(y, p, 0, at);
 }
@@ -98,7 +119,7 @@ export const viewOf = st => ({ yaw: st.yaw, pitch: st.pitch, spin: st.hold > 0 ?
 // go it starts spinning and breaking blocks i can't see": crew who waited while the player held the
 // sculpture swing the camera the moment it turns again). The rules are the same either way; only
 // the moment the tick runs waits. What the swing will be is asked once for each state of the board.
-export const SWING_GLIDE = 0.25;
+export const SWING_GLIDE = 1 / 6; // a quarter of a second until 2dec, half again as fast since, as the ticks are
 export function swingFirst(look, st) {
   if (look.hand !== 'auto' && look.hand !== 'ramp') { look.to = null; return false; }
   let v = null;
@@ -136,8 +157,13 @@ export function afterTick(look, was, st) {
 // After the ticks of this frame: where the screen shows the sculpture. Playing, the board's own
 // view, as far as it has turned between two ticks (`phase`, 0 to 1), plus what is left of a jump's
 // glide, or the glide to a swing the next tick waits for. Between levels and when out of room
-// nothing ticks, and it just turns.
+// nothing ticks, and it just turns. The view shown is where the next frame's ticks take the hand from
+// (beforeTick).
 export function boardFrame(look, dt, st, playing, phase, tickSeconds) {
+  screenFrame(look, dt, st, playing, phase, tickSeconds);
+  look.fromY = look.yaw; look.fromP = look.pitch;
+}
+function screenFrame(look, dt, st, playing, phase, tickSeconds) {
   if (look.hand === 'drag' || look.hand === 'fling' || look.hand === 'rest') return;
   if (playing && st && look.to) {
     const g = look.to;
@@ -167,7 +193,7 @@ export function boardFrame(look, dt, st, playing, phase, tickSeconds) {
 export function settleOn(look, st) {
   look.yaw = R.yawRad(st.yaw); look.pitch = R.pitchRad(st.pitch);
   look.gy = look.gp = 0; look.to = null;
-  look.aheadKey = look.rampAt = undefined;
+  look.aheadKey = look.rampAt = look.fromY = look.fromP = undefined;
 }
 
 // An undo: the board from before the send takes the view on the screen now, so the view does not
@@ -185,5 +211,5 @@ export function keepView(look, att, home) {
   if (auto) att.view(y, p, R.TURN);
   const st = att.board;
   look.gy = wrapPi(look.yaw - R.yawRad(st.yaw)); look.gp = look.pitch - R.pitchRad(st.pitch); look.to = null;
-  look.aheadKey = look.rampAt = undefined;
+  look.aheadKey = look.rampAt = look.fromY = look.fromP = undefined;
 }

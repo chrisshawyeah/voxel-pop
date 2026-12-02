@@ -1,4 +1,4 @@
-// Crumble Crew on the iPhone: the app is a full-screen window onto the game's web page, so
+// Blockers on the iPhone: the app is a full-screen window onto the game's web page, so
 // every change pushed to the game shows up with no new install. The page itself decides when a
 // new version loads (js/main.js, checkForUpdate), only once every file of it has come through: at a
 // level boundary, or, back after a minute or more away, before the first touch even in the middle

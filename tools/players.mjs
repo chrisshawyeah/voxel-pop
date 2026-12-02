@@ -23,7 +23,7 @@
 // (forecastFirst and backtrack with `power`: the player who uses it well, rescue() and swapFor()).
 // The planning player uses it only when asked (plan's `power` option): a level's own test asks it
 // to win without, so no level is ever impossible without its power-up.
-import { cloneBoard, deploy, settle, isWon, freeSlot, tickGame, isJammed, busy, forecast, fates, pace, removeCube, canPower, usePower, STALL, FAST } from '../js/logic.js';
+import { cloneBoard, deploy, settle, isWon, freeSlot, tickGame, isJammed, busy, forecast, fates, pace, removeCube, canPower, usePower, STALL, FAST, TICK_RATE } from '../js/logic.js';
 import { rng } from '../js/levels.js';
 
 // The game's landing pause (LAND in js/main.js) in ticks, and the gaps a quick player leaves
@@ -33,13 +33,15 @@ export const GAPS = [0, 150, 300, 600];
 export const HASTY_GAP = 150; // the hasty players tap every 150 ms
 
 // The game's clock for the timed players, as js/main.js tick() keeps it. Time is kept in steps of
-// 1/(30 x FAST) of a second (a hundred-and-twentieth while FAST is 4): a tick at normal speed takes
-// FAST of them, sped up one (pace() in js/logic.js, asked as the game asks it; the players' taps are
-// instant, so no finger is ever down). A tap lands at its real time, between two ticks when that
-// is when it falls, and the tick under way keeps the part of it already run, as in the game: 150 ms
-// after a tap on a tick is 4.5 ticks at normal speed, so the next tap comes after the fourth tick,
-// the one after that after the ninth. A tap and a tick due at the same moment: the tick goes first.
-const PER_S = 30 * FAST; // clock steps a second
+// 1/(TICK_RATE x FAST) of a second (a hundred-and-eightieth while the ticks run 45 a second and FAST
+// is 4): a tick at normal speed takes FAST of them, sped up one (pace() in js/logic.js, asked as the
+// game asks it; the players' taps are instant, so no finger is ever down). A tap lands at its real
+// time, between two ticks when that is when it falls, and the tick under way keeps the part of it
+// already run, as in the game: 100 ms after a tap on a tick is 4.5 ticks at normal speed, so the next
+// tap comes after the fourth tick, the one after that after the ninth. A tap and a tick due at the
+// same moment: the tick goes first. The players tap at a person's pace, in milliseconds (GAPS), so
+// when the ticks sped up (2dec) the same taps came more ticks apart.
+const PER_S = TICK_RATE * FAST; // clock steps a second
 const units = ms => (ms * PER_S) / 1000;
 
 // Plays a board on the game's clock, with the game's ticks and landing pause, without waiting for

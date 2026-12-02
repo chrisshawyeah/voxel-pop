@@ -1,4 +1,8 @@
-# Crumble Crew, levels only
+# Blockers, levels only
+
+Called Crumble Crew until 2dec. The names the browser saves progress under (`crumble-crew.level`
+and the rest) and the error tracker's project (`crumble-crew`) keep the old name, so nothing saved
+is lost.
 
 A cube-popping puzzle. A sculpture made of coloured cubes turns in the middle. Tap the front
 crew member of a line to send it up to a launch pad, where it pops cubes of its colour until
@@ -69,6 +73,11 @@ until the first hold. Only time on screen counts toward the 2.5 seconds: not whi
 hidden (out of room, a win, a message over it, the page in the background). The browser
 remembers each once it has been seen (`crumble-crew.taught`).
 
+Normal speed is 45 ticks of the rules a second (`TICK_RATE` in `js/logic.js`), half again the 30
+it was until 2dec: the sculpture's own turn, the shots, the landings and the camera's swing all run
+that much faster. How fast a finger turns or tilts the sculpture before the crew hold their shots is
+a speed of the hand, so it stayed the same in radians a second (`WHIRL` in `js/logic.js`).
+
 The rules and the shots run four times as fast only while there is nothing to send (every pad
 taken, or every line empty); with a pad free and crew in a line they run at normal speed however
 long the player takes to choose. They drop back to normal the moment a finger goes down (and stay
@@ -109,7 +118,7 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   and best stars, "Playing" on the level being played and "Half-played" on any other left
   half-played. A tile starts its level the way the arrows do, so a half-played one comes back as it
   was; the tile of the level being played just closes the page, as do the X and Escape. Under the
-  tiles, "More games" has a card for each of Chris's other games ("Cubby Crew — tidy the room"), a
+  tiles, "More games" has a card for each of Chris's other games ("Tiddier — tidy the room"), a
   plain link on the same site, so it opens in place, the iPhone app too, with the level being played
   saved as the page goes; a game is one line in `MORE_GAMES` in `js/main.js`. Restart, at the foot,
   starts the level being played again from scratch and forgets what was kept. The rules wait while
@@ -202,7 +211,7 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | How fast a big sculpture is eaten | `VOLLEY_CUBES` in `js/logic.js`: a crew member fires one more shot a tick for every 1,300 cubes, so a sculpture ten times the size plays in about the same time |
 | The colours | `COLORS` at the top of `js/models.js`. No two colours in one sculpture should be easy to mix up, since crew are told apart by colour alone. |
 | The rules: what can be hit, what the camera sees, which cube a shot takes, when you are out of room | `js/logic.js` |
-| What a win, a clean clear, a loss and the ending do, shot speed | `js/main.js` (`FIRE_GAP`, `LAND`, `NEXT_AFTER`, `win()`, `ending()`, `jam()`, `tick()`); how long a shot flies is `FLIGHT` in `js/logic.js` |
+| What a win, a clean clear, a loss and the ending do, shot speed | `js/main.js` (`FIRE_GAP`, from `TICK_RATE` in `js/logic.js`, `LAND`, `NEXT_AFTER`, `win()`, `ending()`, `jam()`, `tick()`); how long a shot flies is `FLIGHT` in `js/logic.js` |
 | The 4x speed-up: when, and how fast | `pace()` and `FAST` in `js/logic.js` (the game and the timed test players both ask it before every tick) |
 | Undo, the undo count, and the attempt kept in storage | `Attempt` in `js/logic.js` (a copy of the board before each send; `save()` and `restore()`); `undo()`, `saveAttempt()`, `savedAttempt()` in `js/main.js`. Change `RULES` in `js/logic.js` when a rules change makes old saves wrong |
 | Ready and covered fronts, asleep crew, the forecast marks and words, press and hold, the progress bar | `showReach()`, `forecastFor()`, `frontEvents()`, `inspect()` and `progress()` in `js/main.js` (`HOLD_MS`; `marksShown()`: levels up to `TEACH_UNTIL` always, the rest until the first hold); the forecast itself, strands and all, is `forecast()` and `fates()` in `js/logic.js`; their look in `css/game.css` |

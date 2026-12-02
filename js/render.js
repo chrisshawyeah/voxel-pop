@@ -11,7 +11,7 @@ import { camBack, yawRad } from './logic.js';
 const CHIP_POOL = 1400;
 const PUFF_POOL = 48;
 const RING_POOL = 4;
-const CHIPS = 5;        // chips a cube bursts into (a pad fires up to 30 shots a second)
+const CHIPS = 5;        // chips a cube bursts into (a pad fires up to 45 shots a second)
 const POP = 0.09;       // seconds a hit cube takes to pop
 const GLOW = 0.1;       // seconds a cube takes to glow white before its shot lands
 const SHADOW_Y = -1.2;  // the soft shadow on the floor nobody sees, under the floating sculpture

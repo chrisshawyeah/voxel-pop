@@ -7,7 +7,7 @@ import { measureLevel } from './level-measures.mjs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { makeBoard, cloneBoard, removeCube, deploy, fire, step, settle, launch, target, isJammed, isWon, canFire, canReach, purgeCleared, isExposed, freeSlot, FLIGHT, tickGame, advance, forecast, forecastKey, fates, busy, revealLone, checkOf, pace, Attempt, FAST,
+import { makeBoard, cloneBoard, removeCube, deploy, fire, step, settle, launch, target, isJammed, isWon, canFire, canReach, purgeCleared, isExposed, freeSlot, FLIGHT, tickGame, advance, forecast, forecastKey, fates, busy, revealLone, checkOf, pace, Attempt, FAST, TICK_RATE,
   setView, seen, camPos, lookAt, pitchUnits, pitchRad, YAW_STEPS, START_YAW, START_PITCH, PITCH_STEPS, TURN, SEEK, STALL,
   setAim, aimDistance, AIM_UNIT, usePower, canPower, volleyFor, VOLLEY_CUBES, RULES } from '../js/logic.js';
 import { pixels, facePixels } from '../tools/sight.mjs';
@@ -943,27 +943,30 @@ test('the forecast follows the clock while a shot is only flying', () => {
 test('the hasty greedy player loses what the waiting one wins, but only when it rushes', () => {
   // One red cube open at a corner, and two red cubes side by side sealed in by ten green. Red 2,
   // red 1 and green 10, two pads. The crew sent first lands and fires at the one open red on tick 5.
-  // A tap on the other red before that (33 ms later, or 150 ms later, which falls between ticks four
-  // and five) sends it while that red still looks open: if red 2 went first, it then sleeps with 1
-  // left and red 1 with 1, and green cannot go up when both pads hold a sleeper (if red 1 went first
-  // it finishes and frees its pad; if green went first or second, it opens the reds). 200 ms apart,
-  // the first shot has already taken the open red, so only green looks ready.
+  // A tap on the other red before that (a tick later, or four and a half, between ticks four and
+  // five) sends it while that red still looks open: if red 2 went first, it then sleeps with 1 left
+  // and red 1 with 1, and green cannot go up when both pads hold a sleeper (if red 1 went first it
+  // finishes and frees its pad; if green went first or second, it opens the reds). Six ticks apart,
+  // the first shot has already taken the open red, so only green looks ready. The gaps are written
+  // in milliseconds at 30 ticks a second (33, 150 and 200 ms); `same` gives the gap that falls on the
+  // same ticks at the game's rate (2dec: 45 a second, so 22, 100 and 133 ms).
+  const same = ms => (ms * 30) / TICK_RATE;
   const green = [[1, 2, 1], [2, 2, 1], [0, 1, 1], [3, 1, 1], [1, 1, 0], [2, 1, 0], [1, 1, 2], [2, 1, 2], [1, 0, 1], [2, 0, 1]].map(([x, y, z]) => [x, y, z, 2]);
   const st = makeBoard(grid(4, 3, 3, [[0, 1, 0, 1], [1, 1, 1, 1], [2, 1, 1, 1], ...green]));
   st.slots = [null, null];
   st.columns = [[crew(0, 0, 2)], [crew(1, 0, 1)], [crew(2, 1, 10)]];
-  // Red 2, then red 1 150 ms later: sent on ticks 0 and 4, before red 2's first shot; out of room at tick 14.
+  // Red 2, then red 1 four and a half ticks later: sent on ticks 0 and 4, before red 2's first shot; out of room at tick 14.
   const line = [0, 1, 2], at = [];
-  const lost = onClock(st, 150, b => (at.length < line.length ? line[at.push(b.tick) - 1] : -1));
+  const lost = onClock(st, same(150), b => (at.length < line.length ? line[at.push(b.tick) - 1] : -1));
   assert.deepEqual(at, [0, 4], 'the second tap lands between ticks four and five');
   assert.deepEqual([lost.win, lost.ticks], [false, 14]);
-  assert.equal(playLine(st, [0, 1, 2], 150), false);
+  assert.equal(playLine(st, [0, 1, 2], same(150)), false);
   const rate = (gap, plays = 300) => { const r = rng(5); let w = 0; for (let k = 0; k < plays; k++) w += hastyGreedy(st, r, gap); return (100 * w) / plays; };
-  for (const gap of [33, 150]) {
+  for (const gap of [same(33), same(150)]) {
     const r = rate(gap);
-    assert.ok(r > 70 && r < 95, `${gap} ms apart it loses about one play in six (red 2, then red 1), not ${100 - r}%`);
+    assert.ok(r > 70 && r < 95, `${gap.toFixed(0)} ms apart it loses about one play in six (red 2, then red 1), not ${100 - r}%`);
   }
-  assert.equal(rate(200), 100, '200 ms apart it always wins');
+  assert.equal(rate(same(200)), 100, `${same(200).toFixed(0)} ms apart it always wins`);
   const g = rng(6);
   for (let k = 0; k < 50; k++) assert.equal(greedy(st, g), true, 'waiting always wins');
 });
@@ -990,38 +993,40 @@ test('the speed-up: 4x only while nothing can be sent, 1x while a crew member la
 });
 
 test('the timed test players keep the game\'s clock', () => {
-  // Sixty red cubes in one stack, three red crew of 20 in one line, three pads, a tap every 600 ms.
+  // Sixty red cubes in one stack, three red crew of 20 in one line, three pads, a tap every 400 ms.
   // The first goes at tick 0. With a pad free and crew in the line the board runs at 1x however
-  // long the player waits, so the next tap's 600 ms are 18 ticks; once the line is empty, FAST (4x).
+  // long the player waits, so the next tap's 400 ms are 18 ticks (TICK_RATE, 45 a second since
+  // 2dec); once the line is empty, FAST (4x). The game's tick is the players' (js/main.js FIRE_GAP).
+  assert.match(readFileSync(new URL('../js/main.js', import.meta.url), 'utf8'), /^const FIRE_GAP = 1 \/ R\.TICK_RATE;/m, 'the game ticks TICK_RATE times a second, as the players do');
   const st = makeBoard({ sx: 1, sy: 60, sz: 1, cells: new Uint8Array(60).fill(1), palette: ['#f00'] });
   st.slots = [null, null, null];
   st.columns = [[crew(0, 0, 20), crew(1, 0, 20), crew(2, 0, 20)]];
   const at = [];
-  const r = onClock(st, 600, b => { if (!b.columns[0].length) return -1; at.push(b.tick); return 0; });
+  const r = onClock(st, 400, b => { if (!b.columns[0].length) return -1; at.push(b.tick); return 0; });
   assert.equal(r.win, true);
   assert.deepEqual(at, [0, 18, 36]);
-  assert.ok(r.seconds < r.ticks / 30 && r.seconds > r.ticks / (30 * FAST), `${r.ticks} ticks in ${r.seconds} s: some at ${FAST}x, not all`);
-  // Exactly: the last send at tick 36 (1.2 s), then the ticks after it at 1x until its crew member
+  assert.ok(r.seconds < r.ticks / TICK_RATE && r.seconds > r.ticks / (TICK_RATE * FAST), `${r.ticks} ticks in ${r.seconds} s: some at ${FAST}x, not all`);
+  // Exactly: the last send at tick 36 (0.8 s), then the ticks after it at 1x until its crew member
   // has landed and every pad is taken or the line is empty, and FAST times as fast from then on.
-  // The same sends timed by hand: each tick takes 1/30 s, or 1/(30 x FAST) s when pace() says so.
+  // The same sends timed by hand: each tick takes 1/TICK_RATE s, or 1/(TICK_RATE x FAST) s when pace() says so.
   const fast = cloneBoard(st);
   let t = 0;
   for (let k = 0; !isWon(fast);) {
     if (k < 3 && fast.tick === 18 * k) { deploy(fast, 0, LAND); k++; continue; }
-    t += 1 / (30 * pace(fast));
+    t += 1 / (TICK_RATE * pace(fast));
     tickGame(fast);
   }
   assert.equal(fast.tick, r.ticks);
   assert.ok(Math.abs(t - r.seconds) < 1e-9, `the clock by hand says ${t} s, the players' ${r.seconds} s`);
   assert.equal(firingTime(st, [0, 0, 0]), onClock(st, 0, b => (b.columns[0].length ? 0 : -1)).seconds, 'firingTime is the same clock');
-  // 150 ms apart (the hasty players) is 4.5 ticks. A tap lands at its real time, between ticks when
-  // that is when it falls: the second send goes between ticks four and five, while the first crew
-  // member is still landing. The tick under way keeps the half already run, so the third send comes
-  // just after tick nine (300 ms), not after tick ten.
+  // 100 ms apart is 4.5 ticks. A tap lands at its real time, between ticks when that is when it
+  // falls: the second send goes between ticks four and five, while the first crew member is still
+  // landing. The tick under way keeps the half already run, so the third send comes just after tick
+  // nine (200 ms), not after tick ten.
   const sends = [];
   const four = cloneBoard(st);
   four.slots = [null, null, null, null];
-  onClock(four, 150, b => { if (!b.columns[0].length) return -1; sends.push(b.tick); return 0; });
+  onClock(four, 100, b => { if (!b.columns[0].length) return -1; sends.push(b.tick); return 0; });
   assert.deepEqual(sends, [0, 4, 9]);
 });
 
@@ -1497,7 +1502,9 @@ test('more games: under the levels, one link per listed game, opened in place an
   const at = mainSrc.indexOf('const MORE_GAMES = [');
   assert.ok(at >= 0, 'js/main.js lists the games in MORE_GAMES');
   const listed = new Function(`return ${mainSrc.slice(at + 'const MORE_GAMES = '.length, mainSrc.indexOf('\n];', at) + 2)}`)();
-  assert.deepEqual(listed[0], { name: 'Cubby Crew', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' });
+  assert.deepEqual(listed.map(g => g.name), ['Tiddier', 'Swallower'], 'the other two games (11dec)');
+  assert.deepEqual(listed[0], { name: 'Tiddier', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' });
+  assert.deepEqual(listed[1], { name: 'Swallower', line: 'swallow the whole scene', href: 'https://chrisshawyeah.github.io/swallower/' });
   for (const g of listed) assert.equal(new URL(g.href).origin, 'https://chrisshawyeah.github.io', `${g.name} is on the same site, so the iPhone app opens it in place`);
   // renderMoreGames() from js/main.js, with the games listed now and with one more added.
   const render = games => {
@@ -1873,7 +1880,7 @@ for (let n = 0; n < LEVELS.length; n++) {
     // send, and with the sends 0, 150, 300 and 600 ms apart while shots are still in the air.
     assert.ok(m.sendsFit, 'the line sends into a free pad');
     assert.equal(m.waitWins, true);
-    GAPS.forEach((gap, k) => assert.equal(m.gaps[k], true, `the winning line loses with sends ${Math.round(gap * 1000 / 30)} ms apart`));
+    GAPS.forEach((gap, k) => assert.equal(m.gaps[k], true, `the winning line loses with sends ${gap} ms apart`));
     assert.equal(m.holds, true);
     assert.ok(m.fire <= 30, `the winning line takes ${m.fire.toFixed(1)} s to fire, more than 30`);
     const { greedy: rate, hasty, fc, back, bare, used, fch } = m;

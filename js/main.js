@@ -1,4 +1,4 @@
-// Crumble Crew, levels only: wires the rules, the 3D stage and the effects to the screen.
+// Blockers, levels only: wires the rules, the 3D stage and the effects to the screen.
 // There are no coins, power-ups or menus. Win a level and the next one starts; run out of
 // room and a tap takes back the last send (again and again, to the start of the level); clear
 // the last level, or the last one still missing, and the ending stays until a tap starts level 1.
@@ -25,10 +25,10 @@ const ATTEMPT_KEY = n => `crumble-crew.attempt.${n + 1}`; // level n half-played
 const OLD_ATTEMPT_KEY = 'crumble-crew.attempt';    // the one attempt the game kept before, for any level
 const TAUGHT_KEY = 'crumble-crew.taught';          // the lessons seen, one bit each (SENT, PARK, TICK below)
 const UPDATE_KEY = 'crumble-crew.update-to';       // the version the page last reloaded to load, and when
-const FIRE_GAP = 1 / 30;  // seconds per tick of the rules: each pad sends at most one shot a tick, and a
-                          // shot lands R.FLIGHT ticks after it leaves (js/logic.js). R.pace() says when
-                          // the ticks run R.FAST times as fast.
-const LAND = 5;           // ticks (about 167 ms) a crew member takes to land on its pad before its first shot
+const FIRE_GAP = 1 / R.TICK_RATE; // seconds per tick of the rules (1/45 since 2dec, 1/30 before): each pad
+                          // sends at most one shot a tick, and a shot lands R.FLIGHT ticks after it
+                          // leaves (js/logic.js). R.pace() says when the ticks run R.FAST times as fast.
+const LAND = 5;           // ticks (about 111 ms) a crew member takes to land on its pad before its first shot
 const NEXT_AFTER = 2400;  // milliseconds of confetti and stars before the next level starts
 const HOLD_MS = 300;      // a touch held this long on a front shows what sending it would do, and sends nobody
 const RETRY_MS = 60000;   // a reload that came back as the old version is tried again after this long
@@ -497,16 +497,17 @@ function padLabel(i, awake = null, parks = 0) {
 function flyFrom(el, from) {
   const to = el.getBoundingClientRect();
   const dx = from.left - to.left, dy = from.top - to.top;
-  if (calm()) { el.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 120 }); return; }
+  if (calm()) { el.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 80 }); return; }
   // A hop: it leaves its line stretched, arcs up over the pads and lands with a squash, all within
-  // the landing pause (LAND), so the first shot finds it standing.
+  // the landing pause (LAND, 111 ms since the ticks sped up, so the hop takes 100 ms, not 150), so
+  // the first shot finds it standing.
   el.animate([
     { transform: `translate(${dx}px, ${dy}px) scale(1.12, 0.86)` },
     { transform: `translate(${dx * 0.45}px, ${dy * 0.55 - 26}px) scale(0.88, 1.16)`, offset: 0.45 },
     { transform: 'translate(0, -4px) scale(0.96, 1.06)', offset: 0.8 },
     { transform: 'translate(0, 0) scale(1.14, 0.84)', offset: 0.9 },
     { transform: 'none' },
-  ], { duration: 150, easing: 'cubic-bezier(.3,.7,.4,1)' });
+  ], { duration: 100, easing: 'cubic-bezier(.3,.7,.4,1)' });
 }
 
 function setCount(i, s) {
@@ -861,7 +862,7 @@ function tick(dt) {
     speed = R.pace(st, pressed.size > 0);
     const need = (FIRE_GAP - clock) / speed; // real seconds until the next tick
     if (left < need) { clock += left * speed; break; }
-    viewBeforeTick();
+    viewBeforeTick(dt > 0 ? (dt - left + need) / dt : 1, dt * speed); // how far into this frame the tick falls, and the frame at normal speed
     // The camera is about to swing round for crew who wait: the screen glides there first and this
     // tick waits for it, so the cube the swing is for shows when its shot leaves (js/view.js).
     if (V.swingFirst(look, st)) { clock = FIRE_GAP; break; }
@@ -1246,9 +1247,10 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkForUpdate(); })
 // The rules still read a finger's aim in an attempt saved in between, R.setAim, so it plays back.)
 const look = V.newLook(); // the view on the screen and who has it (js/view.js)
 
-// Before each tick: while the player has the sculpture, the board takes their view (and drops any
-// aim an old attempt left); after the rest the sculpture's own turn comes back (V.beforeTick).
-const viewBeforeTick = () => V.beforeTick(look, att, null);
+// Before each tick: while the player has the sculpture, the board takes their view as it was at the
+// tick's moment in the frame, `part` of the way through this frame, `dt` long at normal speed (and
+// drops any aim an old attempt left); after the rest the sculpture's own turn comes back (V.beforeTick).
+const viewBeforeTick = (part = 1, dt = 0) => V.beforeTick(look, att, null, part, dt);
 
 // A level's start, or a level coming back: the screen shows the board's view as it is. A board
 // left standing still (a page closed mid-drag) takes up its turn again. An aim left by a finger in
@@ -1337,7 +1339,8 @@ function halfPlayed(n) {
 // same site, so a plain link opens one in place, the iPhone app's web view too (the level being
 // played is saved as the page goes, pagehide).
 const MORE_GAMES = [
-  { name: 'Cubby Crew', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' },
+  { name: 'Tiddier', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' },
+  { name: 'Swallower', line: 'swallow the whole scene', href: 'https://chrisshawyeah.github.io/swallower/' },
 ];
 // Each card's spoken name is the words it shows (18nov).
 function renderMoreGames() {
