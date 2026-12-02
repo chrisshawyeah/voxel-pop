@@ -32,6 +32,7 @@ const CHIPS = 5;        // chips a cube bursts into (a pad fires up to 30 shots 
 const CHIPS_A_FRAME = 18;
 const PUFFS_A_FRAME = 2; // each puff is a draw of its own: on the atom 2 a frame keeps about 36 showing, under the pool of 48
 const PUFF_LIFE = 0.3;  // seconds a puff takes to swell and fade
+const RANGES_MAX = 48;  // past this many cubes changed in a frame, their buffer goes to the graphics card whole
 const POP = 0.12;       // seconds a hit cube takes to pop: a quick swell to a third past its size, then it shrinks to nothing, gathering speed
 const GLOW = 0.1;       // seconds a cube takes to glow white before its shot lands
 const SWELL = 0.1;      // how much a glowing cube swells before it is hit (a tenth bigger)
@@ -543,6 +544,9 @@ export class Stage {
       r.scale.set(s, s, 1);
       r.material.opacity = 0.9 * (1 - e);
     }
+    // Hundreds of cubes popping and glowing at once (the atom at 3x): one upload of the whole buffer
+    // costs the graphics card less than hundreds of small ones, each a call of its own.
+    for (const a of [this.mesh?.instanceMatrix, this.mesh?.instanceColor]) if (a && a.updateRanges.length > RANGES_MAX) a.clearUpdateRanges();
     this.renderer.render(this.scene, this.camera);
     if (this.lens) this.drawLens();
   }
