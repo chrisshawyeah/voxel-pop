@@ -142,8 +142,8 @@ export const GREEDY_PLAYS = 300;
 export const greedyCheck = board => greedyRate(board, rng(777), GREEDY_PLAYS);
 // The same plays, with the crew they strand: { rate, strands }.
 export function greedyMeasure(board) {
-  const log = { strands: 0 };
-  return { rate: greedyRate(board, rng(777), GREEDY_PLAYS, log), strands: log.strands };
+  const log = { strands: 0, list: [] };
+  return { rate: greedyRate(board, rng(777), GREEDY_PLAYS, log), strands: log.strands, list: log.list };
 }
 export const hastyCheck = board => hastyRate(board, rng(778), GREEDY_PLAYS);
 

@@ -17,6 +17,7 @@ line = line.replace(/lines: \[[^\]]*\]/, `lines: [${out.lines.map(l => `'${l}'`)
 line = line.replace(/solution: \[[^\]]*\]/, `solution: ${json(out.solution)}`);
 line = line.replace(/traps: \[\[.*?\]\]/, `traps: ${json(out.traps)}`);
 if (out.pads && def.pads !== out.pads) line = line.replace(/pads: \d+/, `pads: ${out.pads}`);
+if (out.power && def.power !== out.power) line = line.replace(/power: '[a-z]+'/, `power: '${out.power}'`);
 src[k] = line;
 writeFileSync(path, src.join('\n'));
-console.log(`level ${n} (${def.name}): greedy ${out.greedy}, follow ${out.follow}, undos ${out.undos}, ${out.moments} trap moments`);
+console.log(`level ${n} (${def.name}): greedy ${out.greedy}, follow ${out.follow}, undos ${out.undos}, ${out.moments} trap moments, a person's median tries ${out.tries} (${out.first}% first try), ${out.unaided}% without the power-up, ${out.strands} strands`);

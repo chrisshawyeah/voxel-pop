@@ -1431,8 +1431,10 @@ test('traps.mjs design --tune keeps no margin at a band edge of 0 or 100, as too
   // dealt sculpture has, and level 6, the carousel, two trap moments and a forecast follower who wins
   // 100%, inside its follow band of 92-100: a margin of 3 points at the greedy band's edge, or 2 at the
   // follow band's, would count them as misses, and with --steps=0 stop them undone. Tuning is done at
-  // once, and the full checks follow (holds and fire, not quick) and pass.
-  const design = args => spawnSync(process.execPath, ['tools/traps.mjs', 'design', ...args, '--tune', '--steps=0'], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' });
+  // once, and the full checks follow (holds and fire, not quick) and pass. Both strand crew members
+  // (tools/players.mjs strandOf), which tuning counts first: --strands lets them by, as this looks
+  // only at the band edges.
+  const design = args => spawnSync(process.execPath, ['tools/traps.mjs', 'design', ...args, '--tune', '--steps=0', '--strands=1000000'], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' });
   for (const [args, moments] of [[['atom', '--crew=30,50', '--deal=15'], 3], [['--level=6'], 2]]) {
     const r = design(args);
     const out = JSON.parse(r.stdout.trim().split('\n').at(-1));
