@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Signs the unsigned CrumbleCrew.app for development and installs it on the plugged-in iPhone.
+# Signs the unsigned Blockers.app for development and installs it on the plugged-in iPhone.
 # Runs on the MacBook (the signing key lives here); the build itself runs on another Mac.
-#   ios-app/install-iphone.sh [path/to/CrumbleCrew.app]
+#   ios-app/install-iphone.sh [path/to/Blockers.app]
 # The team, certificate, profile and phone are private: they come from ios-app/signing.env
 # (git-ignored), four lines: TEAM=..., IDENTITY="Apple Development: ...", PROFILE=/path/to.mobileprovision,
 # DEVICE=<the phone's identifier>.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-APP="${1:-$HERE/build/CrumbleCrew.app}"
+APP="${1:-$HERE/build/Blockers.app}"
 ASKED_DEVICE="${DEVICE:-}"
 source "$HERE/signing.env"
 DEVICE="${ASKED_DEVICE:-$DEVICE}"

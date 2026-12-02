@@ -1491,7 +1491,7 @@ test('more games: under the levels, one link per listed game, opened in place an
   const at = mainSrc.indexOf('const MORE_GAMES = [');
   assert.ok(at >= 0, 'js/main.js lists the games in MORE_GAMES');
   const listed = new Function(`return ${mainSrc.slice(at + 'const MORE_GAMES = '.length, mainSrc.indexOf('\n];', at) + 2)}`)();
-  assert.deepEqual(listed[0], { name: 'Cubby Crew', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' });
+  assert.deepEqual(listed[0], { name: 'Tiddier', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' });
   for (const g of listed) assert.equal(new URL(g.href).origin, 'https://chrisshawyeah.github.io', `${g.name} is on the same site, so the iPhone app opens it in place`);
   // renderMoreGames() from js/main.js, with the games listed now and with one more added.
   const render = games => {

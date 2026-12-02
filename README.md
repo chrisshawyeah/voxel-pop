@@ -1,4 +1,8 @@
-# Crumble Crew, levels only
+# Blockers, levels only
+
+Called Crumble Crew until 2dec. The names the browser saves progress under (`crumble-crew.level`
+and the rest) and the error tracker's project (`crumble-crew`) keep the old name, so nothing saved
+is lost.
 
 A cube-popping puzzle. A sculpture made of coloured cubes turns in the middle. Tap the front
 crew member of a line to send it up to a launch pad, where it pops cubes of its colour until
@@ -89,7 +93,7 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   and best stars, "Playing" on the level being played and "Half-played" on any other left
   half-played. A tile starts its level the way the arrows do, so a half-played one comes back as it
   was; the tile of the level being played just closes the page, as do the X and Escape. Under the
-  tiles, "More games" has a card for each of Chris's other games ("Cubby Crew — tidy the room"), a
+  tiles, "More games" has a card for each of Chris's other games ("Tiddier — tidy the room"), a
   plain link on the same site, so it opens in place, the iPhone app too, with the level being played
   saved as the page goes; a game is one line in `MORE_GAMES` in `js/main.js`. Restart, at the foot,
   starts the level being played again from scratch and forgets what was kept. The rules wait while

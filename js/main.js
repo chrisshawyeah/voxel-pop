@@ -1,4 +1,4 @@
-// Crumble Crew, levels only: wires the rules, the 3D stage and the effects to the screen.
+// Blockers, levels only: wires the rules, the 3D stage and the effects to the screen.
 // There are no coins, power-ups or menus. Win a level and the next one starts; run out of
 // room and a tap takes back the last send (again and again, to the start of the level); clear
 // the last level, or the last one still missing, and the ending stays until a tap starts level 1.
@@ -1262,7 +1262,7 @@ function halfPlayed(n) {
 // same site, so a plain link opens one in place, the iPhone app's web view too (the level being
 // played is saved as the page goes, pagehide).
 const MORE_GAMES = [
-  { name: 'Cubby Crew', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' },
+  { name: 'Tiddier', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' },
 ];
 // Each card's spoken name is the words it shows (18nov).
 function renderMoreGames() {
