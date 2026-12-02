@@ -9,6 +9,7 @@ import { Fx } from './fx.js';
 import { Sound, Buzz } from './audio.js';
 import { LEVELS, buildLevel, levelPrint, levelShape } from './levels.js';
 import * as R from './logic.js';
+import { Tries } from './tries.js';
 
 const $ = id => document.getElementById(id);
 const SAVE_KEY = 'crumble-crew.level';             // the level being played, 0 to 19
@@ -155,6 +156,8 @@ const crewName = s => (s.hidden ? 'a hidden crew member' : `${names()[s.color]} 
 // The game also keeps each level's attempt in memory for the visit (`kept`), so the arrows bring
 // a level back as it was left even when storage is blocked or full.
 const printOf = n => `${levelPrint(n)}:${LAND}`;
+// Every attempt at a level, kept on the device and sent to us once it ends (js/tries.js, Work item 14nov).
+const tries = new Tries({ store, build: BUILD, app: !!globalThis.ReactNativeWebView, live: BUILD !== 'dev' || globalThis.__playsDev === true });
 const kept = new Map(); // level -> its attempt as it was left, this visit
 const attemptText = (n, a) => JSON.stringify({ fp: printOf(n), ...a.save() }); // level n's attempt as storage keeps it
 function saveAttempt() {
@@ -210,7 +213,7 @@ function start(n, fresh = false) {
   n = Math.round(Number(n));
   n = Number.isFinite(n) ? ((n % LEVELS.length) + LEVELS.length) % LEVELS.length : 0; // the arrows wrap around
   if (att && n !== current) saveAttempt(); // the level being left is kept as it is now
-  if (fresh) forgetAttempt(n);
+  if (fresh) { forgetAttempt(n); tries.restart(n); } // started again from scratch: that attempt ends (js/tries.js)
   if (newBuild && reloadAt(n)) return; // a level boundary: the new version loads now (and nothing more is saved)
   gen++;
   current = n;
@@ -218,6 +221,8 @@ function start(n, fresh = false) {
   L = buildLevel(current); // a fresh copy of the level, dealt once and kept (js/levels.js)
   const back = fresh ? null : savedAttempt(current);
   att = back instanceof R.Attempt ? back : new R.Attempt(L.board);
+  tries.begin(current, LEVELS[current].name, printOf(current));
+  if (!(back instanceof R.Attempt)) tries.restart(current); // nothing kept: an attempt still open there ended unseen
   clearTimeout(partyTimer);
   state = 'play'; jamClock = 0; winClock = 0; clock = 0;
   $('level-name').textContent = `Level ${current + 1}`;
@@ -303,6 +308,7 @@ function usePowerNow(arg) {
   const r = att.power(arg);
   armed = null;
   if (!r) { sound.nope(); buzz.tick(); showPower(); return; }
+  tries.power(r.kind, arg);
   sound.send(); buzz.tick();
   if (state === 'jam') { state = 'play'; jamClock = 0; padEls.forEach(p => p.classList.remove('stuck')); say('', 0); }
   boardChanged(true);
@@ -793,6 +799,7 @@ function onSend(ci) {
   const keyboard = !!document.activeElement?.closest?.('#queues'); // keep a keyboard player's place
   const from = $('queues').children[ci].querySelector('.slot').getBoundingClientRect();
   const res = att.send(ci, LAND);
+  tries.send(ci);
   sound.send(); buzz.tick();
   if (!(taught & SENT)) learn(SENT);
   boardChanged(true);
@@ -814,6 +821,7 @@ function undo() {
   if ((state !== 'play' && state !== 'jam') || !att.canUndo) return;
   sound.unlock();
   att.undo(); // counts it: a win after this is not a clean clear
+  tries.undo();
   gen++;
   state = 'play'; jamClock = 0; winClock = 0; clock = 0;
   st = att.board;
@@ -944,6 +952,7 @@ function colourCleared(c) {
 // and as soon as every level has been won, whichever was the last one missing.
 function win() {
   state = 'won';
+  tries.won();
   armed = null; showPower();
   const clean = att.undos === 0;
   $('undo').disabled = true;
@@ -998,6 +1007,7 @@ function ending() {
 // Out of room: every pad is full and none of them can hit anything. A tap takes back the last send.
 function jam() {
   state = 'jam';
+  tries.jam();
   sound.jam(); buzz.tick(0);
   closePreview(); inspect(-1); teach();
   padEls.forEach(p => p.classList.add('stuck'));
@@ -1048,7 +1058,7 @@ window.addEventListener('pointerup', lifted, true);
 window.addEventListener('pointercancel', lifted, true);
 window.addEventListener('blur', () => pressed.clear()); // a lift that will never come
 
-let last = performance.now();
+let last = performance.now(), prevFrame = last;
 function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); // the first frame's time can come before the script's
   last = now;
@@ -1058,6 +1068,8 @@ function frame(now) {
   if (wall - lastWall >= AWAY_MS) reopened(lastWall);
   lastWall = wall;
   if (state === 'play' && stageReady) tick(dt);
+  if ((state === 'play' || state === 'jam') && document.visibilityState === 'visible') tries.tick(now - prevFrame); // play time (js/tries.js)
+  prevFrame = now;
   showView(dt);
   stage.update(dt);
   fx.update(dt);
@@ -1401,6 +1413,8 @@ window.crumble = {
     return { at: st.aimAt, finger: aimFinger, lens: stage.lens && { ...stage.lens }, targets: padTargets().map(i => ({ cell: i, ...stage.screen(i) })), rings: stage.aimRings.filter(m => m.visible).length };
   },
   snapshot,
+  // The tries kept (js/tries.js): "your tries" for the level on the screen, and every finished attempt.
+  get tries() { return { summary: tries.summary(current, printOf(current)), all: tries.all() }; },
   start: n => start(n, true), send: onSend, undo, checkForUpdate,
   // The level's power-up: { kind, left, armed }, and using it as the button does (a swap or a lift
   // with the line or pad, `arg`).
