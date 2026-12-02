@@ -59,7 +59,9 @@ export function handFrame(look, dt, att, playing) {
         const st = att.board;
         look.gy = wrapPi(look.yaw - R.yawRad(st.yaw)); look.gp = look.pitch - R.pitchRad(st.pitch);
       }
-      else look.hand = 'auto';
+      else { // between levels and out of room nothing ticks to take the view; out of room, an undo still keeps the height the player tilted the camera to (js/main.js undo, keepView)
+        att.board.home = R.pitchUnits(look.pitch); look.hand = 'auto';
+      }
     }
   }
 }
@@ -169,14 +171,19 @@ export function settleOn(look, st) {
 }
 
 // An undo: the board from before the send takes the view on the screen now, so the view does not
-// jump back. Turning on its own, it takes the height the player left the camera at (`home`, the
-// board's before the undo), not one the camera swung to for crew who wait: the height a view sets
-// is the one the camera comes back to for good (R.setView). What swingFirst and the ramp kept was
-// for the board before, as in settleOn.
+// jump back, and the screen glides the rest of the way to the board's view, as after a flick
+// (handFrame). Turning on its own, it takes the height the player left the camera at (`home`, the
+// board's before the undo), not one the camera swung to for crew who wait: the board is held there
+// first, so a swing from before the send is forgotten (R.setView) and the camera comes back to that
+// height for good, then it turns. What swingFirst and the ramp kept was for the board before, as in
+// settleOn.
 export function keepView(look, att, home) {
   if (look.hand === 'ramp') look.hand = 'auto';
   const auto = look.hand === 'auto';
-  att.view(R.yawUnits(look.yaw), auto ? home : R.pitchUnits(look.pitch), auto ? R.TURN : 0);
-  look.gy = look.gp = 0; look.to = null;
+  const y = R.yawUnits(look.yaw), p = auto ? home : R.pitchUnits(look.pitch);
+  att.view(y, p, 0);
+  if (auto) att.view(y, p, R.TURN);
+  const st = att.board;
+  look.gy = wrapPi(look.yaw - R.yawRad(st.yaw)); look.gp = look.pitch - R.pitchRad(st.pitch); look.to = null;
   look.aheadKey = look.rampAt = undefined;
 }

@@ -115,3 +115,47 @@ test('when the board takes the view after a flick, the screen glides from where 
   V.boardFrame(look, FRAME, st, true, 0, GAP);
   assert.ok(Math.abs(look.pitch - p0) < Math.abs(gap) / 2, `the screen jumped ${look.pitch - p0} radians of the ${gap} to the board's height in one frame`);
 });
+
+test('when an undo gives the board back the height the player left the camera at, the screen glides there, even with a tick in that frame', () => {
+  // The screen shows the camera higher than the height the player left it at (as when it has swung
+  // round for crew who wait), turning on its own, and the player undoes a send.
+  const att = new R.Attempt(R.cloneBoard(buildLevel(0).board)), look = V.newLook();
+  att.send(0, LAND);
+  for (let t = 0; t < 10; t++) R.tickGame(att.board);
+  V.settleOn(look, att.board);
+  const home = att.board.home;
+  look.pitch = R.pitchRad(home + 20);
+  const p0 = look.pitch;
+  att.undo();
+  V.keepView(look, att, home);
+  const st = att.board, gap = p0 - R.pitchRad(st.pitch);
+  assert.ok(Math.abs(gap) > 0.1, `the board took the height the player left the camera at, ${gap} radians from the screen`);
+  // The frame's tick, as js/main.js runs it, then the screen.
+  V.beforeTick(look, att, null);
+  assert.equal(V.swingFirst(look, st), false);
+  const was = V.viewOf(st);
+  R.tickGame(st);
+  V.afterTick(look, was, st);
+  V.boardFrame(look, FRAME, st, true, 0, GAP);
+  assert.ok(Math.abs(look.pitch - p0) < Math.abs(gap) / 2, `the screen jumped ${look.pitch - p0} radians of the ${gap} to the board's height in one frame`);
+});
+
+test('a tilt made while out of room is the height an undo keeps, however long the player waits before tapping', () => {
+  // Out of room nothing ticks, and js/main.js tells handFrame the level is not being played. The
+  // player tilts the camera low, lets go, and taps to undo after the rest, the sculpture turning on
+  // its own again; undo() passes the board's height to keepView, as js/main.js does.
+  const att = new R.Attempt(R.cloneBoard(buildLevel(0).board)), look = V.newLook();
+  att.send(0, LAND);
+  V.settleOn(look, att.board);
+  V.grab(look);
+  V.drag(look, 0, -150);
+  V.letGo(look, 0, 0);
+  while (look.hand === 'rest') V.handFrame(look, FRAME, att, false);
+  assert.equal(look.hand, 'auto');
+  const tilt = R.pitchUnits(look.pitch);
+  assert.ok(tilt < R.START_PITCH - 10, `the player tilted the camera low (to ${tilt})`);
+  const home = att.board.home;
+  att.undo();
+  V.keepView(look, att, home);
+  assert.deepEqual([att.board.pitch, att.board.home, att.board.spin], [tilt, tilt, R.TURN], 'the board given back keeps the tilt, turning on its own');
+});

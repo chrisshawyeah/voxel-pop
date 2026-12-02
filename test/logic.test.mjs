@@ -1041,7 +1041,7 @@ test('the hold lesson is learned only from a forecast really shown', () => {
     const learnHold = () => { env.learned++; taught |= HOLD; };
     const showReach = () => { env.inspecting = inspecting; };
     const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
-    const closePreview = () => {}, renderLevels = () => {}, teach = () => {};
+    const closePreview = () => {}, renderLevels = () => {}, teach = () => {}, sound = { unlock() {} }, look = {};
     const timers = [];
     const setTimeout = fn => timers.push(fn);
     const clearTimeout = k => { if (k) timers[k - 1] = null; };
@@ -1194,7 +1194,7 @@ test('a tile starts its level as the arrows do, the one being played goes on, an
   const pick = (current, state) => {
     const env = { starts: [], closed: 0 };
     const fn = new Function('env', `
-      const levelsBox = { open: true, close() { this.open = false; env.closed++; } };
+      const levelsBox = { open: true, close() { this.open = false; env.closed++; } }, sound = { unlock() {} };
       const current = ${current}, state = '${state}';
       const start = (...a) => env.starts.push(a);
       ${mainPart('closeLevels')}
@@ -1249,7 +1249,7 @@ test('a win with every level showing: the next level waits for the page to close
       let state = 'play', gen = 1, current = 2, clearedMask = 0, cleanMask = 0, att = { undos: 1 }, L, jamClock = 0, winClock = 0, clock = 0, partyTimer = 0;
       const noop = () => {}, wonOn = [], bestStars = [0, 0, 0, 0, 0, 0], LEVELS = bestStars.map(() => ({ name: 'L' }));
       const LAST = 5, ALL = 63, NEXT_AFTER = 2400, PRINTS_KEY = 'p', CLEARED_KEY = 'c', CLEAN_KEY = 'k', STARS_KEY = 's', SAVE_KEY = 'v';
-      const $ = () => ({}), store = { set: noop }, stage = { finale: noop }, fx = { party: noop }, buzz = { tick: noop }, sound = { win: noop };
+      const $ = () => ({}), store = { set: noop }, stage = { finale: noop }, fx = { party: noop }, buzz = { tick: noop }, sound = { win: noop, unlock: noop };
       const closePreview = noop, inspect = noop, teach = noop, forgetAttempt = noop, shapeOf = noop, showStar = noop, sayWon = noop, ending = noop;
       const starsFor = () => 2, bit = n => 2 ** n, setTimeout = fn => env.timers.push(fn);
       const levelsBox = {
@@ -1304,7 +1304,7 @@ test('a lesson covered by every level does not count as seen: it stops counting 
       let taught = taughtBefore, tickShown = -1, lesson = null, hintOn = 0, holdTimer = 0, levelsAt = 0;
       const learn = what => { taught |= what; env.learned |= what; };
       const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
-      const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, loadNewBuildWhenFree = () => {};
+      const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, loadNewBuildWhenFree = () => {}, sound = { unlock() {} }, look = {};
       ${mainPart('countHint')}
       ${mainPart('teach')}
       ${mainPart('openLevels')}
@@ -1327,6 +1327,95 @@ test('a lesson covered by every level does not count as seen: it stops counting 
   assert.equal(park.page.hint, '', 'asleep 0.2 s of play, not 5.2 s: no lesson yet');
   park.env.now = 7300; park.page.teach();
   assert.equal(park.page.hint, 'park', 'the lesson once it has slept 0.5 s of play');
+});
+
+test('the parking lesson counts no sleep from the page: not while it shows, nor before its close event comes (6dec)', () => {
+  // teach(), openLevels() and levelsClosed() from js/main.js on a stand-in page: a crew member falls
+  // asleep 150 ms before every level opens over it (or in the same millisecond), the page shows for
+  // 5 s and shuts. teach() runs while it shows too (the page hidden, the phone locked), and in a frame
+  // between the page shutting and its close event, which a browser sends a moment later.
+  const sleeper = (since, act) => {
+    const env = { now: 2000 };
+    const page = new Function('env', 'padState', `
+      const performance = { now: () => env.now }, document = { visibilityState: 'visible' };
+      const state = 'play', current = 4, TEACH_UNTIL = 2, SENT = 1, PARK = 2, TICK_SEEN = 4, HOLD = 8, LESSON_MS = 2500;
+      const HINT_SEND = 'send', HINT_TICK = 'tick', HINT_PARK = 'park', HINT_HOLD = 'hold';
+      const att = { sends: [[0, 0]] }, els = { hint: {}, banner: { hidden: true } }, $ = id => els[id];
+      let taught = SENT | TICK_SEEN | HOLD, tickShown = -1, lesson = null, hintOn = 0, holdTimer = 0, levelsAt = 0;
+      const learn = what => { taught |= what; };
+      const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
+      const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, loadNewBuildWhenFree = () => {}, sound = { unlock() {} }, look = {};
+      ${mainPart('countHint')}
+      ${mainPart('teach')}
+      ${mainPart('openLevels')}
+      ${mainPart('levelsClosed')}
+      return { teach, openLevels, shut: () => { levelsBox.open = false; }, closeEvent: levelsClosed, get hint() { return els.hint._text; } };
+    `)(env, [{ who: 7, awake: false, parks: 0, since }]);
+    page.openLevels();
+    act(page, env);
+    const hint = page.hint;
+    env.now = 7000 + 500 - (2000 - since); page.teach();
+    return [hint, page.hint];
+  };
+  assert.deepEqual(sleeper(1850, (p, env) => { env.now = 2400; p.teach(); env.now = 7000; p.shut(); p.closeEvent(); }), ['', 'park'],
+    'hidden while the page shows: asleep 0.15 s of play, not 0.55 s; the lesson once it has slept 0.5 s of play');
+  assert.deepEqual(sleeper(1850, (p, env) => { env.now = 7000; p.shut(); p.teach(); p.closeEvent(); }), ['', 'park'],
+    'a frame before the close event: not 5.15 s either');
+  assert.deepEqual(sleeper(2000, (p, env) => { env.now = 7000; p.shut(); p.closeEvent(); }), ['', 'park'],
+    'asleep from the very millisecond the page opened: not 5 s');
+});
+
+test('a finger on the sculpture as every level opens over it turns nothing behind the page, and leaves no flick for after (6dec)', async () => {
+  // openLevels() and the sculpture's pointer handlers from js/main.js, with js/view.js: a finger turns
+  // the sculpture, a second one opens every level, and the first goes on moving behind the page (the
+  // sculpture keeps its capture, so its moves still come) and lifts while still moving.
+  const V = await import('../js/view.js');
+  const at = mainSrc.indexOf("  const cv = $('gl');");
+  assert.ok(at >= 0, 'js/main.js has the sculpture\'s pointer handlers');
+  const on = {};
+  const { look, openLevels } = new Function('on', 'V', `
+    const gl = { addEventListener: (type, fn) => { on[type] = fn; }, setPointerCapture() {} };
+    const $ = () => gl, sound = { unlock() {} }, look = V.newLook(), performance = { now: () => 1 };
+    let dragged = 0, state = 'play', holdTimer = 0, levelsAt = 0;
+    const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
+    const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, teach = () => {};
+    ${mainPart('openLevels')}
+    ${mainSrc.slice(at, mainSrc.indexOf('\n}\n', at))}
+    return { look, openLevels };
+  `)(on, V);
+  const finger = (type, id, x, t) => on[type]({ pointerId: id, clientX: x, clientY: 300, timeStamp: t });
+  finger('pointerdown', 1, 100, 0); finger('pointermove', 1, 140, 16); finger('pointermove', 1, 180, 32);
+  assert.equal(look.hand, 'drag', 'the finger turns it');
+  const yaw = look.yaw;
+  openLevels();
+  finger('pointermove', 1, 260, 48); finger('pointermove', 1, 340, 64);
+  assert.equal(look.yaw, yaw, 'behind the page it turns nothing');
+  finger('pointerup', 1, 340, 70);
+  assert.equal(look.hand, 'rest', 'and its lift leaves no flick to spin the sculpture as the page shuts');
+  finger('pointerdown', 2, 100, 900);
+  assert.equal(look.hand, 'drag', 'a new touch takes the sculpture again');
+});
+
+test('a tap on the level page, the level\'s name or the arrows starts the sound: a level left half-played comes back firing (6dec)', () => {
+  // openLevels(), closeLevels() and pickLevel() from js/main.js on a stand-in page. Browsers start
+  // the sound only from a tap, and the first pops come by themselves, before any send.
+  const env = { unlocks: 0 };
+  const page = new Function('env', `
+    let state = 'play', holdTimer = 0, levelsAt = 0;
+    const current = 2, sound = { unlock: () => env.unlocks++ }, look = {}, performance = { now: () => 1 };
+    const levelsBox = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, querySelector: () => null };
+    const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, teach = () => {}, start = () => {};
+    ${mainPart('openLevels')}
+    ${mainPart('closeLevels')}
+    ${mainPart('pickLevel')}
+    return { openLevels, closeLevels, pickLevel };
+  `)(env);
+  page.openLevels(); assert.equal(env.unlocks, 1, 'the level\'s name, opening the page');
+  page.pickLevel(5); assert.equal(env.unlocks, 2, 'a tile');
+  page.openLevels(); page.closeLevels(); assert.equal(env.unlocks, 4, 'Close (and Restart, which closes the page first)');
+  for (const [id, step] of [['prev', '-'], ['next', '\\+']]) {
+    assert.match(mainSrc, new RegExp(`^\\$\\('${id}'\\)\\.addEventListener\\('click', \\(\\) => \\{ sound\\.unlock\\(\\); start\\(current ${step} 1\\); \\}\\);`, 'm'), `the ${id} arrow`);
+  }
 });
 
 test('a new version does not load while every level shows: the page is in use (6dec)', () => {
@@ -1368,27 +1457,30 @@ test('under every level nothing moves or is drawn, and no confetti piles up behi
     const levelsBox = { get open() { return env.open; } };
     const tick = () => env.done.push('tick'), showView = () => env.done.push('view');
     const stage = { update: () => env.done.push('stage'), measure() {} }, fx = { update: () => env.done.push('fx') };
-    let padRects = null; const look = {}, att = {}, V = { handFrame: () => {} };
+    let padRects = null; const look = {}, att = {}, V = { handFrame: () => env.done.push('hand') };
     ${mainPart('frame')}
     return frame;
   `)(env);
   frame(16);
-  assert.deepEqual(env.done, [], 'the page open: no tick, no view, no drawing');
+  assert.deepEqual(env.done, [], 'the page open: no flick, no tick, no view, no drawing');
   env.open = false; frame(32);
-  assert.deepEqual(env.done, ['tick', 'view', 'stage', 'fx'], 'the page shut: the game goes on');
+  assert.deepEqual(env.done, ['hand', 'tick', 'view', 'stage', 'fx'], 'the page shut: the game goes on, a flick first');
   const ending = new Function('env', `
     let state = 'play', clearedMask = 0, allCleared = 0, cleanMask = 0, partyTimer = 0;
     const gen = 1, ALL = 3, DONE_KEY = 'd', CLEARED_KEY = 'c', SAVE_KEY = 's', LEVELS = [{}, {}];
     const noop = () => {}, store = { set: noop }, sound = { allClear: noop }, say = noop, $ = () => ({}), bit = n => 2 ** n;
     const fx = { party: () => env.parties++ }, stage = { finale: noop };
     const setTimeout = fn => { env.later = fn; return 1; };
-    const levelsBox = { get open() { return env.open; } };
+    const levelsBox = { get open() { return env.open; } }, document = { get visibilityState() { return env.hidden ? 'hidden' : 'visible'; } };
     ${mainPart('ending')}
     return ending;
   `)(env);
   ending();
   env.later(); env.open = true; env.later(); env.later(); env.open = false; env.later();
   assert.equal(env.parties, 2, 'the ending\'s confetti now and then, none while the page is open');
+  // A hidden page draws nothing, but its timers still run (slowed): no confetti piles up for when it shows.
+  env.hidden = true; env.later(); env.later(); env.hidden = false; env.later();
+  assert.equal(env.parties, 3, 'none while the page is hidden either');
 });
 
 test('more games: under the levels, one link per listed game, opened in place and named by the words it shows (6dec)', () => {

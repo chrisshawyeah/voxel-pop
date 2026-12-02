@@ -1074,7 +1074,8 @@ export class Attempt {
   // The player turns or tilts the sculpture, holds it or lets it go (spin), or aims with a finger
   // (`at`, setAim(); null when no finger is down): the board takes the new view now, and it is kept
   // for a replay. A change at the same tick as the last one, with no send between them, replaces
-  // it. False when nothing changed or it is no view.
+  // it, but a turn never replaces a hold: held, the board forgot the height a swing went to
+  // (setView), and a replay must forget it too. False when nothing changed or it is no view.
   view(yaw, pitch, spin, at = null) {
     const b = this.board;
     if (b.yaw === yaw && b.pitch === pitch && b.spin === spin && sameAim(b.aimAt, at)) return false;
@@ -1083,7 +1084,7 @@ export class Attempt {
     if (!setView(b, yaw, pitch, spin)) { setAim(b, was); return false; }
     const e = at ? [b.tick, yaw, pitch, spin, at[0], at[1]] : [b.tick, yaw, pitch, spin];
     const last = this.views[this.views.length - 1];
-    if (last && last[0] === b.tick && this.views.length > (this.marks[this.marks.length - 1] || 0)) this.views[this.views.length - 1] = e;
+    if (last && last[0] === b.tick && this.views.length > (this.marks[this.marks.length - 1] || 0) && (last[3] > 0 || spin === 0)) this.views[this.views.length - 1] = e;
     else if (this.views.length < MAX_VIEWS) this.views.push(e);
     return true;
   }
