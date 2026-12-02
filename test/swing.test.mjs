@@ -204,3 +204,34 @@ test('an undo of a send made while the camera had swung keeps the height the pla
   assert.ok(back, 'the attempt saved after the undo restores');
   assert.deepEqual([checkOf(back.board), back.board.pitch, back.board.home, back.board.seekH], [checkOf(att.board), att.board.pitch, att.board.home, att.board.seekH], 'to the same board and view');
 });
+
+test('a replay skips a quiet stretch only once the camera has let go of the height it swung to, as live play does', () => {
+  // A sculpture whose red cubes show only from below: red is sent, the camera swings down to them, and
+  // red's last shot lands with that height still set. The tick after it still steps the camera toward
+  // that height before it lets go of it (step()), so a replay may skip the quiet stretch after it only
+  // from then on. Green is sent once the board has been quiet a while; red is sent a tick later each
+  // time, so the camera's steps fall every way.
+  const sx = 7, sy = 3, sz = 7, cells = new Uint8Array(sx * sy * sz).fill(1);
+  for (let x = 1; x < sx - 1; x++) for (let z = 1; z < sz - 1; z++) cells[x + sx * sy * z] = 2;
+  for (let first = 0; first < 5; first++) {
+    const start = makeBoard({ sx, sy, sz, cells, palette: ['#0f0', '#f00'] });
+    start.slots = [null, null];
+    start.columns = [[crew(0, 1, 10)], [crew(1, 0, 60)]];
+    const att = new Attempt(cloneBoard(start)), st = () => att.board;
+    while (st().tick < first) tickGame(st());
+    assert.ok(att.send(0), 'red is sent');
+    let swung = -2;
+    while ((st().slots.some(s => s) || st().flying.length) && st().tick < 4 * SEEK) if (tickGame(st()).landed.length) swung = st().seekH;
+    assert.ok(swung >= 0 && swung < START_PITCH, `red's last shot landed with the camera still down at the height it swung to (${swung})`);
+    for (let k = 0; k < 20; k++) tickGame(st());
+    const pitch = st().pitch;
+    assert.ok(att.send(1), 'green is sent');
+    for (let k = 0; k < 40; k++) tickGame(st());
+    const save = JSON.parse(JSON.stringify(att.save()));
+    const sent = Attempt.replay(start, save.sends, 0, save.checks, save.views, save.marks);
+    assert.equal(sent && sent.board.pitch, pitch, `red sent at tick ${first}: green is sent with the camera at the same height in the replay`);
+    const back = Attempt.restore(start, save);
+    assert.ok(back, `red sent at tick ${first}: the save plays back`);
+    assert.deepEqual([checkOf(back.board), back.board.pitch, back.board.yaw], [checkOf(st()), st().pitch, st().yaw], 'to the same board and view');
+  }
+});
