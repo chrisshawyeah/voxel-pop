@@ -202,6 +202,7 @@ if (cmd === 'check') {
   const playable = cs => cs.every(col => col.length && !col[0].hidden && col.every((s, k) => !(s.hidden && col[k - 1]?.hidden)));
   // A change is judged by its trap moments first, then by how close a tempting send comes to one:
   // how many pads it leaves taken once the pads stop, and how many shots are left parked on them.
+  const STRANDS = 5000; // the stage of the tuning score that counts strands (judge() below)
   // The strands the greedy and a person's quick looks meet on the best board so far: a change that
   // meets more cannot do better, so tuning turns it down before the slow planning and trap search.
   let bar = Infinity;
@@ -246,7 +247,7 @@ if (cmd === 'check') {
     // with its moments in place still ranks above every board without them.
     // A line that does not hold, or takes over 30 s to fire, misses most of all. The firing time and
     // the follower's and undo player's measures are kept on the result, for the end not to run them again.
-    if (tune && moments >= 1 && moments <= 3 && (!p.holds || !((r.fire = firingTime(st, p.line)) <= 30))) r.score = 40 - 0.3;
+    if (tune && moments >= 1 && moments <= 3 && (!p.holds || !((r.fire = firingTime(st, p.line)) <= 30))) r.score = 40 - 0.9; // below every stage: a line the level tests refuse
     else if (tune && moments >= 1 && moments <= 3) {
       // The greedy plays and a person's, with the power-up and without (tools/players.mjs human), as
       // looked at first: for the strands they meet and for the level's `tries` and `unaided` bands.
@@ -261,26 +262,28 @@ if (cmd === 'check') {
       r.pre = pre;
       const [lo, hi] = def.greedy || [0, 100];
       r.quick = { strands, greedy: g, hasty: h, tries: hu.tries, first: hu.first, unaided: hn.rate };
-      r.miss = Math.max(0, h - g - 6) + (lo > 0 ? Math.max(0, lo + 3 - g) : 0) + (hi < 100 ? Math.max(0, g - hi + 3) : 0)
+      // Each stage counts only once the one before it is met, and ranks below it: strands (STRANDS
+      // and up), then the greedy band and rushing (3000 and up), then a person's bands (2000 and up),
+      // then the follower (1000 and up), the follower without the power-up (500 and up), the undos.
+      const gmiss = Math.max(0, h - g - 6) + (lo > 0 ? Math.max(0, lo + 3 - g) : 0) + (hi < 100 ? Math.max(0, g - hi + 3) : 0)
         + (level >= 3 ? Math.max(0, g - 99) : 0) + (level >= 1 ? Math.max(0, h - 99) : 0);
-      if (strands > strandsOk) r.miss = 5000 + strands;
-      // Then a person's bands (tools/players.mjs humanMisses, 3 points inside their edges).
-      else if (!r.miss) { const hm = humanMisses(def, hu, hn, 3).miss; if (hm) r.miss = 1500 + hm; }
+      // A person's bands (tools/players.mjs humanMisses, 3 points inside their edges).
+      const hm = !gmiss && humanMisses(def, hu, hn, 3).miss;
+      if (strands > strandsOk) r.miss = STRANDS + strands;
+      else if (gmiss) r.miss = 3000 + Math.min(gmiss, 999);
+      else if (hm) r.miss = 2000 + Math.min(hm, 999);
       // On a level built around its power-up (`needs`), the follower and the undo player use it, and
       // then the follower who never uses it must win at most the level's `bare` band (2 points inside).
-      if (def.follow) {
-        if (r.miss) r.miss += 2000;
+      else if (def.follow) {
+        const f = r.quick.follow = (r.fc = def.needs ? looks.power(st) : looks.follow(st)).rate, [flo, fhi] = def.follow;
+        r.miss = (flo > 0 ? Math.max(0, flo + 2 - f) : 0) + (fhi < 100 ? Math.max(0, f - fhi + 2) : 0);
+        if (r.miss) r.miss += 1000;
+        else if (def.needs && (r.quick.bare = (r.bare = looks.follow(st)).rate) > def.bare[1] - 2) r.miss = 500 + r.quick.bare - def.bare[1] + 2;
         else {
-          const f = r.quick.follow = (r.fc = def.needs ? looks.power(st) : looks.follow(st)).rate, [flo, fhi] = def.follow;
-          r.miss = (flo > 0 ? Math.max(0, flo + 2 - f) : 0) + (fhi < 100 ? Math.max(0, f - fhi + 2) : 0);
-          if (r.miss) r.miss += 1000;
-          else if (def.needs && (r.quick.bare = (r.bare = looks.follow(st)).rate) > def.bare[1] - 2) r.miss = 500 + r.quick.bare - def.bare[1] + 2;
-          else {
-            const u = r.quick.undos = (r.back = def.needs ? looks.backPower(st) : looks.back(st)).undos;
-            r.miss = u === null ? 100 : Math.max(0, u - Number(opt('undos', def.undos)));
-          }
+          const u = r.quick.undos = (r.back = def.needs ? looks.backPower(st) : looks.back(st)).undos;
+          r.miss = u === null ? 100 : Math.max(0, u - Number(opt('undos', def.undos)));
         }
-      }
+      } else r.miss = 0;
       r.score = 40 - r.miss / 10000;
     }
     return r;
@@ -289,7 +292,7 @@ if (cmd === 'check') {
   let best = judge(cols);
   // Past the strands (none met), any strand turns a change down; while strands are what the search
   // works on, more than the best's.
-  const setBar = () => { bar = !tune || !best.pre || strandsOk || best.miss === undefined ? Infinity : best.miss >= 5000 ? best.pre.strands : 0; };
+  const setBar = () => { bar = !tune || !best.pre || strandsOk || best.miss === undefined ? Infinity : best.miss >= STRANDS ? best.pre.strands : 0; };
   setBar();
   // The crew of one colour, as [line, place] pairs.
   const ofColour = (cs, c) => cs.flatMap((col, ci) => col.map((s, k) => (s.color === c ? [ci, k] : null)).filter(Boolean));
@@ -378,7 +381,7 @@ if (cmd === 'check') {
     // Tuning also changes the crew's numbers: a strand met last time mended, or some shots moved
     // between two crew of one colour (a few, mostly; up to half now and then). While strands are what
     // the search works on, mostly the first.
-    const mending = best.miss >= 5000 || best.fullStrands, [m1, m2] = mending ? [0.6, 0.8] : [0.1, 0.35];
+    const mending = best.miss >= STRANDS || best.fullStrands, [m1, m2] = mending ? [0.6, 0.8] : [0.1, 0.35];
     if (tune && kind < m1 && best.strandList && best.strandList.length) { if (!mend(next, best.strandList[Math.floor(rand() * best.strandList.length)])) continue; }
     else if (tune && kind < m2) {
       const same = ofColour(next, next[a][i].color).filter(([ci, k]) => ci !== a || k !== i);
