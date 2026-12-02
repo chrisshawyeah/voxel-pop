@@ -77,7 +77,8 @@ export class Juice {
   }
 
   // The level's card as it starts: its number small over its name big. It drops in tilted, lands
-  // with a squash, holds and flies off up; taps go through it (CSS: pointer-events none).
+  // with a squash, holds, swells a little and pops away where it is; taps go through it (CSS:
+  // pointer-events none).
   intro(number, name) {
     const el = this.introEl;
     if (!el) return;
@@ -90,9 +91,9 @@ export class Juice {
       { transform: 'translate(-50%, 6px) scale(1.06, 0.92) rotate(3deg)', opacity: 1, offset: 0.17, easing: 'ease-out' },
       { transform: 'translate(-50%, -4px) scale(0.97, 1.04) rotate(-1.5deg)', opacity: 1, offset: 0.26 },
       { transform: 'translate(-50%, 0) scale(1) rotate(0deg)', opacity: 1, offset: 0.34 },
-      { transform: 'translate(-50%, 0) scale(1) rotate(0deg)', opacity: 1, offset: 0.84, easing: 'ease-in' },
-      { transform: 'translate(-50%, 8px) scale(1.04, 0.94) rotate(0deg)', opacity: 1, offset: 0.88, easing: 'ease-in' },
-      { transform: 'translate(-50%, -120px) scale(0.9, 1.1) rotate(3deg)', opacity: 0 },
+      { transform: 'translate(-50%, 0) scale(1) rotate(0deg)', opacity: 1, offset: 0.86, easing: 'ease-out' },
+      { transform: 'translate(-50%, 0) scale(1.12) rotate(-2deg)', opacity: 1, offset: 0.92, easing: 'ease-in' },
+      { transform: 'translate(-50%, 0) scale(0) rotate(8deg)', opacity: 1 },
     ], { duration: 1500, easing: 'cubic-bezier(.3,.7,.4,1)' });
     const gone = () => { if (el.getAnimations().length === 0) el.hidden = true; };
     a.onfinish = gone; a.oncancel = gone;

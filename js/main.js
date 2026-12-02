@@ -354,24 +354,40 @@ function usePowerNow(arg) {
     if (el && liftFrom) { el.getAnimations().forEach(a => a.cancel()); flyFrom(el, liftFrom); }
     announce(`${crewName(r.shooter)} lifted back to line ${r.line + 1}`);
   } else {
+    const was = [...($('queues').children[r.line]?.querySelectorAll('.crew') || [])].slice(0, 2).map(e => e.getBoundingClientRect());
     renderQueues();
+    const now = [...($('queues').children[r.line]?.querySelectorAll('.crew') || [])].slice(0, 2);
+    if (!calm() && was.length === 2 && now.length === 2) { arc(now[0], was[1], -34); arc(now[1], was[0], 16); }
     const f = $('queues').children[r.line]?.querySelector('.front')?.getBoundingClientRect(), b = $('power').getBoundingClientRect();
     if (f) fx.comet(b.left + b.width / 2, b.top + b.height / 2, f.left + f.width / 2, f.top + f.height / 2, '#ffc531', 0.4, () => fx.spark(f.left + f.width / 2, f.top + f.height / 2, '#ffc531', 8, { speed: 220, up: 60, life: 0.5, size: 5, star: true }));
-    // The two trade places with a bounce: the new front lands squashed as the slide ends.
-    const nf = $('queues').children[r.line]?.querySelector('.front .crew');
-    if (nf && !calm()) nf.animate([{ transform: 'none' }, { transform: 'translateY(-14px) scale(0.9, 1.15)', offset: 0.4 }, { transform: 'scale(1.2, 0.82)', offset: 0.75 }, { transform: 'none' }], { duration: 320, delay: 250, easing: 'ease-out' });
+
     if (r.revealed) sound.reveal();
     announce(`Line ${r.line + 1}: ${crewName(st.columns[r.line][0])} now in front`);
   }
   showReach(); teach(); showPower();
 }
 $('power').addEventListener('click', onPower);
+// A crew member in a line moves from page rect `from` to where it stands now along an arc `lift`
+// pixels up (or down), landing squashed: the swap's two crew trading places, one over the other.
+function arc(el, from, lift) {
+  const to = el.getBoundingClientRect();
+  const k = to.width / (el.offsetWidth || to.width); // the slot's own scale (crew behind the front stand smaller)
+  const dx = (from.left - to.left) / k, dy = (from.top - to.top) / k;
+  el.getAnimations().forEach(a => a.cancel());
+  el.animate([
+    { transform: `translate(${dx}px, ${dy}px)`, transformOrigin: '50% 100%' },
+    { transform: `translate(${dx / 2}px, ${dy / 2 + lift}px) scale(0.9, 1.12)`, transformOrigin: '50% 100%', offset: 0.5 },
+    { transform: 'translate(0, 0) scale(1.22, 0.8)', transformOrigin: '50% 100%', offset: 0.82 },
+    { transform: 'none', transformOrigin: '50% 100%' },
+  ], { duration: 380, easing: 'cubic-bezier(.3,.7,.4,1)' });
+}
+
 // The power-up button bursts as it is used: it squashes, and gold sparkles fly off it.
 function powerBurst() {
   const b = $('power'), r = b.getBoundingClientRect();
   if (!(r.width > 0)) return;
   if (!calm()) b.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.25, 0.8)', offset: 0.25 }, { transform: 'scale(0.9, 1.12)', offset: 0.55 }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
-  fx.ring(r.left + r.width / 2, r.top + r.height / 2, '#ffc531', 14, 60, 0.45, 6, 8);
+  fx.ring(r.left + r.width / 2, r.top + r.height / 2, '#ffc531', Math.max(r.width, r.height) / 2 + 4, Math.max(r.width, r.height) / 2 + 34, 0.35, 4, 8);
   fx.spark(r.left + r.width / 2, r.top + r.height / 2, '#ffc531', 12, { speed: 320, up: 40, life: 0.65, size: 6, star: true });
   juice.shake(3, 200);
 }
@@ -554,11 +570,11 @@ function flyFrom(el, from) {
   // standing. The pad gives under it as it lands (onSend()).
   const lean = dx > 0 ? -1 : 1;
   el.animate([
-    { transform: `translate(${dx}px, ${dy}px) scale(1.18, 0.8)` },
-    { transform: `translate(${dx * 0.75}px, ${dy * 0.8 - 18}px) scale(0.84, 1.2) rotate(${lean * 9}deg)`, offset: 0.25 },
-    { transform: `translate(${dx * 0.35}px, ${dy * 0.4 - 34}px) scale(0.9, 1.12) rotate(${lean * 4}deg)`, offset: 0.55 },
-    { transform: `translate(0, -6px) scale(0.96, 1.06) rotate(${-lean * 3}deg)`, offset: 0.8 },
-    { transform: 'translate(0, 0) scale(1.2, 0.8)', offset: 0.9 },
+    { transform: `translate(${dx}px, ${dy}px) scale(1.3, 0.75)` },
+    { transform: `translate(${dx * 0.8}px, ${dy * 0.82 - 22}px) scale(0.8, 1.25) rotate(${lean * 10}deg)`, offset: 0.22 },
+    { transform: `translate(${dx * 0.35}px, ${dy * 0.4 - 46}px) scale(0.88, 1.14) rotate(${lean * 4}deg)`, offset: 0.5 },
+    { transform: `translate(0, -8px) scale(0.95, 1.08) rotate(${-lean * 3}deg)`, offset: 0.74 },
+    { transform: 'translate(0, 5px) scale(1.3, 0.72)', offset: 0.88 },
     { transform: 'none' },
   ], { duration: 150, easing: 'cubic-bezier(.3,.7,.4,1)' });
 }
@@ -883,7 +899,7 @@ function sendDust(from, slot) {
   sound.land();
   const pad = padEls[slot], g = gen;
   if (!pad || calm()) return;
-  pad.animate([{ transform: 'none' }, { transform: 'scale(1.1, 0.86) translateY(3px)', offset: 0.35 }, { transform: 'scale(0.97, 1.04)', offset: 0.7 }, { transform: 'none' }], { duration: 240, delay: 135, easing: 'ease-out' });
+  pad.animate([{ transform: 'none' }, { transform: 'translateY(5px) scale(1.12, 0.84)', offset: 0.3 }, { transform: 'translateY(-2px) scale(0.96, 1.05)', offset: 0.65 }, { transform: 'none' }], { duration: 260, delay: 120, easing: 'ease-out' });
   setTimeout(() => {
     if (g !== gen) return;
     const r = pad.getBoundingClientRect();
@@ -1073,8 +1089,8 @@ function win() {
   stage.finale(); fx.party(); buzz.tick(0);
   // A white flash over the stage and a shake as the last cube goes.
   juice.shake(8, 420);
-  if (!calm()) $('flash').animate([{ opacity: 0.4 }, { opacity: 0 }], { duration: 200, easing: 'ease-out' });
-  juice.hush();
+  if (!calm()) $('flash').animate([{ opacity: 0.3 }, { opacity: 0 }], { duration: 160, easing: 'ease-out' });
+  juice.hush(); fx.floats.length = 0; // the card says it all now
   if (current === LAST || (clearedMask & ALL) === ALL) return ending();
   store.set(SAVE_KEY, current + 1); // a page stopped during the confetti comes back on the next level
   sound.win();

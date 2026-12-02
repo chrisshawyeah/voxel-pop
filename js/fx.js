@@ -55,8 +55,8 @@ export class Fx {
     const key = Math.round(x), now = performance.now();
     if (!(this.flashAt.get(key) > now - 90)) {
       this.flashAt.set(key, now);
-      this.ring(x, y, color, 4, 20, 0.18, 3.5);
-      this.spark(x, y, color, 2, { speed: 140, up: 160, life: 0.32, size: 3 });
+      this.ring(x, y - 4, color, 3, 12, 0.12, 2.5);
+      this.spark(x, y - 4, color, 2, { speed: 140, up: 160, life: 0.3, size: 3 });
     }
   }
 

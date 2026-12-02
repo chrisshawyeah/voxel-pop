@@ -95,7 +95,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
    so, js/main.js progress()); it bumps as each crew member finishes and flashes in a colour's own
    shade when that colour is cleared. A glossy fill: a lighter stripe along its top. */
 .progress {
-  display: block; height: 8px; margin: 3px 2px 0; border-radius: 5px; box-shadow: 0 0 0 1.5px rgba(31, 37, 71, 0.55);
+  display: block; height: 10px; margin: 3px 2px 0; border-radius: 6px; box-shadow: 0 0 0 1.5px rgba(31, 37, 71, 0.55);
   background:
     linear-gradient(90deg, transparent calc(50% - 1px), rgba(31, 37, 71, 0.28) calc(50% - 1px) calc(50% + 1px), transparent 0),
     linear-gradient(90deg, transparent calc(75% - 1px), rgba(31, 37, 71, 0.28) calc(75% - 1px) calc(75% + 1px), transparent 0),
@@ -130,7 +130,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 }
 /* out of room: the message bounces up into place */
 .banner.jam { animation: jam-in 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both; background: #d93a52; border: 3px solid var(--ink); box-shadow: 0 5px 0 var(--ink); }
-@keyframes jam-in { from { transform: translate(-50%, 40px) scale(0.7); opacity: 0; } }
+@keyframes jam-in { from { transform: translate(-50%, 40px) scale(0.5); } }
 /* behind the win's card: soft rays of light turning slowly, fading out at their ends */
 .rays {
   position: absolute; left: 50%; top: 46%; z-index: 19; width: 560px; height: 560px; margin: -280px 0 0 -280px; pointer-events: none;
@@ -141,8 +141,8 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .rays[hidden] { display: none; }
 @keyframes rays-in { from { opacity: 0; scale: 0.4; } }
 @keyframes rays-turn { to { rotate: 1turn; } }
-/* a white flash over the stage as a level is won (js/main.js win()) */
-.flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+/* a white flash over the whole screen as a level is won (js/main.js win()) */
+.flash { position: fixed; inset: 0; z-index: 30; background: #fff; opacity: 0; pointer-events: none; }
 /* the level's card as it starts (js/juice.js intro()): its number in a pill over its name, below the
    power-up button; and the combo's words in heavy type with an ink edge and a hard shadow */
 .intro {
