@@ -316,8 +316,8 @@ if (cmd === 'check') {
     return shift(cs, o, me, Math.ceil(x.shown / 0.75) - x.held + 1 + Math.floor(rand() * 3));
   };
   // The board the search settles on, measured in full as the level tests measure it: { out, misses }.
-  const full = () => {
-    const st = best.st;
+  const full = (best0 = best) => {
+    const best = best0, st = best.st;
     // Tuning settles only on a line that holds and fires within 30 s, and on a level with its follower
     // and undos measured, all on this board with fixed seeds as it was judged: those are not run again.
     const holds = tune || lineHolds(st, best.line), fire = tune ? best.fire : firingTime(st, best.line);
@@ -352,18 +352,23 @@ if (cmd === 'check') {
       greedy, hasty, follow: fc.rate, undos: back.undos, backRate: back.rate, ...(def.needs && { bare }), strands, tries: hu.tries, first: hu.first, within3: hu.within[3], unaided: hn.rate } };
   };
   let result = null;
-  for (let step = 0; step < steps || (step === steps && settled(best)); step++) {
+  // How far a board the full measures refused is from done: its strands first, then its other misses.
+  const fullMiss = fr => (fr.out.strands ?? 0) * 100 + fr.misses.length;
+  // A board the full measures refused stays the best, with what they found, and its strands are the
+  // next changes' to mend.
+  const refused = (b, fr, step) => {
+    console.log(JSON.stringify({ step, full: fr.out }));
+    b.miss = 1; b.score = 40 - 1 / 10000; b.full = fullMiss(fr);
+    if (fr.strandList.length) { b.strandList = fr.strandList; b.fullStrands = true; }
+  };
+  for (let step = 0; step < steps || (step === steps && settled(best) && best.full === undefined); step++) {
     // Settled by the quick looks: measured in full. Tuning with --quick does not stop on a board the
-    // full measures refuse: it prints what they found and searches on from it, a change that the quick
-    // looks pass being worth trying in full again.
-    if (settled(best)) {
+    // full measures refuse: it searches on from it, and a change the quick looks pass is measured in
+    // full too and kept only when the full measures find it no further from done.
+    if (settled(best) && best.full === undefined) {
       result = full();
       if (!result.misses.length || !tune || !quick) break;
-      console.log(JSON.stringify({ step, full: result.out }));
-      best.miss = 1; best.score = 40 - 1 / 10000;
-      // The strands only the full plays met are the next changes' to mend.
-      if (result.strandList.length) { best.strandList = result.strandList; best.fullStrands = true; }
-      if (step >= steps) break;
+      refused(best, result, step);
     }
     if (step >= steps) break;
     const next = cols.map(col => col.map(s => ({ ...s })));
@@ -382,7 +387,17 @@ if (cmd === 'check') {
     else { const [s] = next[a].splice(i, 1); next[b].splice(Math.floor(rand() * (next[b].length + 1)), 0, s); } // one moves to another place
     if (!playable(next) || JSON.stringify(next) === JSON.stringify(cols)) continue;
     const r = judge(next);
-    if (r.score >= best.score) { cols = next; best = r; setBar(); console.log(JSON.stringify({ step, moments: r.moments, score: r.score, quick: r.quick, lines: r.st && linesOf(r.st, names) })); }
+    if (r.score < best.score) continue;
+    if (best.full !== undefined && settled(r)) {
+      const fr = full(r);
+      if (fr.misses.length) {
+        if (fullMiss(fr) > best.full) continue;
+        refused(r, fr, step);
+      } else result = fr;
+    }
+    cols = next; best = r; setBar();
+    console.log(JSON.stringify({ step, moments: r.moments, score: r.score, quick: r.quick, lines: r.st && linesOf(r.st, names) }));
+    if (result && !result.misses.length) break;
   }
   if (!result) { console.log(JSON.stringify({ done: false, moments: best.moments, quick: best.quick })); process.exit(1); }
   console.log(JSON.stringify(result.out));
