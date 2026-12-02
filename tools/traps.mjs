@@ -394,6 +394,20 @@ if (cmd === 'check') {
     else if (tune && kind < m2) {
       const same = ofColour(next, next[a][i].color).filter(([ci, k]) => ci !== a || k !== i);
       if (!same.length || !shift(next, [a, i], same[Math.floor(rand() * same.length)], Math.max(1, Math.ceil(next[a][i].count * 0.5 * rand() ** 2)))) continue;
+    } else if (tune && kind < m2 + 0.08) {
+      // Two crew of one colour become one, carrying both counts (bigger crew wait longer on a pad).
+      const same = ofColour(next, next[a][i].color).filter(([ci, k]) => ci !== a || k !== i);
+      if (!same.length || next[a][i].hidden) continue; // a "?" stays: the level keeps its number of them
+      const [c2, k2] = same[Math.floor(rand() * same.length)];
+      next[c2][k2].count += next[a][i].count;
+      next[a].splice(i, 1);
+    } else if (tune && kind < m2 + 0.12) {
+      // One crew member splits in two, the second part at a random place (at most 30 crew in all).
+      const s0 = next[a][i];
+      if (s0.count < 2 || next.flat().length >= 30) continue;
+      const cut = 1 + Math.floor(rand() * (s0.count - 1));
+      s0.count -= cut;
+      next[b].splice(Math.floor(rand() * (next[b].length + 1)), 0, { color: s0.color, count: cut, hidden: false });
     } else if (rand() < 0.5) [next[a][i], next[b][j]] = [next[b][j], next[a][i]]; // two crew swap places
     else { const [s] = next[a].splice(i, 1); next[b].splice(Math.floor(rand() * (next[b].length + 1)), 0, s); } // one moves to another place
     if (!playable(next) || JSON.stringify(next) === JSON.stringify(cols)) continue;
