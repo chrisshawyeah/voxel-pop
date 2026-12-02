@@ -24,7 +24,7 @@ try {
     window.requestAnimationFrame = cb => { queue.push(cb); return queue.length; };
     window.cancelAnimationFrame = () => {};
     performance.now = () => (base || (base = wall())) + t;
-    window.__js = []; window.__drawn = []; window.__peak = null;
+    window.__js = []; window.__drawn = [];
     window.__frame = ms => {
       if (!base) base = wall();
       t += ms;
@@ -41,16 +41,17 @@ try {
   await page.goto(`${url}?level=${LEVEL}`);
   await page.waitForFunction(() => window.crumble && document.getElementById('loading').hidden, null, { timeout: 120000, polling: 250 });
   // Keeps every pad taken with crew that can shoot now, never the last one; with none that can and
-  // nothing in the air, any front, a different line each time (on the atom the colours inside show
-  // only once the skin is popped, and a front that parks lets the skin's crew come up).
+  // nothing in the air, any front (on the atom the colours inside show only once the skin is popped,
+  // and a front that parks lets the skin's crew come up).
   const fill = () => page.evaluate(() => {
     const g = window.crumble, st = g.board;
     for (let k = 0; k < 6 && g.state === 'play' && st.slots.includes(null); k++) {
       const lines = st.columns.map((c, i) => (c.length ? i : -1)).filter(i => i >= 0);
       if (st.columns.reduce((n, c) => n + c.length, 0) < 2) break;
-      const pick = lines.find(i => !st.columns[i][0].hidden && st.exposed[st.columns[i][0].color].size > 0);
-      const any = st.flying.length ? [] : lines.filter(i => !st.columns[i][0].hidden);
-      const next = pick ?? (any.length ? any[(window.__nextLine = ((window.__nextLine ?? -1) + 1)) % any.length] : undefined);
+      // Looked for from a line further on each time, so the send an undo took back is not simply sent again.
+      const r = (window.__nextLine = (window.__nextLine ?? -1) + 1) % lines.length, order = [...lines.slice(r), ...lines.slice(0, r)];
+      const pick = order.find(i => !st.columns[i][0].hidden && st.exposed[st.columns[i][0].color].size > 0);
+      const next = pick ?? (st.flying.length ? undefined : order.find(i => !st.columns[i][0].hidden));
       if (next === undefined) break;
       g.send(next);
     }
