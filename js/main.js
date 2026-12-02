@@ -317,6 +317,7 @@ const powerRescues = () => !!st.power && st.power.left > 0 && (st.power.kind ===
 function showPower() {
   const el = $('power'), p = st && st.power;
   if (armed === 'lift' && !st.slots.some(Boolean)) armed = null; // the last crew member left its pad: nothing to lift
+  if (armed === 'swap' && (stuck() || !st.columns.some((_, k) => R.canPower(st, k)))) armed = null; // nothing a swap could take now
   el.hidden = !p || (state !== 'play' && state !== 'jam'); // not over the win's card or the ending
   $('queues').classList.toggle('pick', armed === 'swap');
   $('pads').classList.toggle('pick', armed === 'lift');
@@ -349,6 +350,7 @@ function onPower() {
   showPower();
 }
 function usePowerNow(arg) {
+  closePreview(); // a keyboard's Enter on a pad is no tap the page's click handler sees
   const keyboard = !!document.activeElement?.closest?.('#queues, #pads'); // keep a keyboard player's place, as onSend() does
   const r = att.power(arg);
   armed = null;
@@ -441,6 +443,7 @@ const markEl = () => Object.assign(document.createElement('i'), { className: 'fc
 // send the line steps up), and crew coming into view from the back fade in. Not when the board is
 // drawn from scratch.
 function renderQueues(slide = true) {
+  if (armed === 'swap') showPower(); // the lines changed under an armed swap: still something to take?
   const box = $('queues');
   const was = new Map();
   if (slide && !calm()) for (const el of box.querySelectorAll('.crew')) was.set(el.dataset.id, el.getBoundingClientRect());
@@ -564,6 +567,7 @@ function renderPads() {
   padEls = st.slots.map((_, i) => {
     const pad = document.createElement('div');
     pad.className = 'pad';
+    pad.style.setProperty('--k', i); // its crew blink on their own beat (css/game.css)
     pad.setAttribute('role', 'img');
     pad.addEventListener('click', () => { if (armed === 'lift') { if (st.slots[i]) usePowerNow(i); else sound.nope(); } }); // the lift's pad
     pad.addEventListener('keydown', e => { if (armed === 'lift' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pad.click(); } });
@@ -630,7 +634,7 @@ function setCount(i, s) {
 
 function recoil(i) {
   const el = padEls[i]?.querySelector('.body');
-  if (!el || el._t > performance.now() - 70) return;
+  if (!el || calm() || el._t > performance.now() - 70) return; // still with reduced motion
   el._t = performance.now();
   el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14, 0.84) translateY(3px)', offset: 0.35 }, { transform: 'scale(0.96, 1.06)', offset: 0.7 }, { transform: 'scale(1)' }], { duration: 110 });
   // The number ticks down with a little pop, as a counter in a cartoon does.
@@ -942,7 +946,7 @@ function onSend(ci) {
   if (res.revealed) {
     sound.reveal();
     const el = $('queues').children[ci].querySelector('.crew');
-    el?.animate([{ transform: 'rotateY(90deg) scale(0.8)' }, { transform: 'rotateY(0) scale(1)' }], { duration: 300, easing: 'ease-out' });
+    if (!calm()) el?.animate([{ transform: 'rotateY(90deg) scale(0.8)' }, { transform: 'rotateY(0) scale(1)' }], { duration: 300, easing: 'ease-out' });
   }
   showReach(); teach();
   if (keyboard) $('queues').children[ci].querySelector('button')?.focus({ preventScroll: true });
@@ -1128,7 +1132,7 @@ function progress() {
 function colourCleared(c) {
   const col = st.palette[c];
   stage.cleared(c);
-  $('progress').animate([
+  if (!calm()) $('progress').animate([ // the bar's bump, still with reduced motion
     { boxShadow: `0 0 0 0 ${col}`, transform: 'scaleY(1)' },
     { boxShadow: `0 0 0 4px ${col}`, transform: 'scaleY(1.8)', offset: 0.3 },
     { boxShadow: '0 0 0 9px transparent', transform: 'scaleY(1)' },
@@ -1246,7 +1250,7 @@ window.addEventListener('click', e => {
   }
   if (state !== 'jam' && state !== 'done') return;
   if (e.target instanceof Element && e.target.closest('.top, #levels')) return;
-  if (state === 'jam' && e.target instanceof Element && (e.target.closest('#power') || (armed && e.target.closest('#pads, #queues')))) return; // the power-up, and the pad or line it asks for
+  if (state === 'jam' && e.target instanceof Element && (e.target.closest('#power') || (armed === 'lift' && padEls.some((p, i) => st.slots[i] && p.contains(e.target))) || (armed === 'swap' && e.target.closest('#queues')))) return; // the power-up, and the taken pad or the line it asks for
   if (state === 'jam' && e.target instanceof Element && e.target.closest('#queues .rear')) return;
   if (e.target === $('gl') && dragged > 8) return; // turning the sculpture is not a tap
   e.stopPropagation(); e.preventDefault();

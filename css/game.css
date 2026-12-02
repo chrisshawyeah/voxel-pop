@@ -502,6 +502,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
   .stage { grid-area: stage; min-height: 0; }
   .pads { grid-area: pads; padding-top: 10px; }
   .queues { grid-area: queues; align-self: start; }
+  .banner .tiles { display: none; } /* a short window has no room for them, side by side too */
 }
 /* Short and narrow: everything stays in one column, made smaller so the sculpture keeps at least
    140 px at 360 px high (top bar about 48, pads 52, lines 112) and the three rows of every line
@@ -520,6 +521,10 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
   .intro b { font-size: 22px; }
   .combo { top: 60px; }
   .banner .tiles { display: none; }
+  .banner.win { padding: 8px 14px; font-size: 17px; } /* the win's card fits the short stage (about 148 px) */
+  .banner .stars { margin-top: 4px; }
+  .banner .stars svg { width: 30px; height: 30px; }
+  .banner .stars svg:nth-child(2) { width: 36px; height: 36px; margin-top: -4px; }
   .title .sub { min-height: 14px; font-size: 12px; }
   .progress { height: 4px; margin-top: 2px; }
   .pads { gap: 8px; padding: 4px 10px 6px; min-height: calc(var(--pad) + 10px); }
