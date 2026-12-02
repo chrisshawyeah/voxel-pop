@@ -273,6 +273,12 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
     0 0 0 2.5px rgba(255, 255, 255, 0.95), 0 0 14px 3px color-mix(in srgb, var(--c) 60%, #fff);
 }
 .crew.ready .eyes i::after { top: 0; }
+/* Alive while they wait: a ready front breathes, and every crew member blinks now and then, each
+   line on its own beat (--k is the line's number), so the lines never move in step. */
+.col .front .crew.ready .body { animation: breathe 2.2s ease-in-out infinite; animation-delay: calc(var(--k, 0) * -0.37s); }
+.col .front .crew .eyes i, .pad .crew .eyes i { animation: blink 4.6s infinite; animation-delay: calc(var(--k, 0) * -1.3s); }
+@keyframes breathe { 50% { transform: scale(1.035, 0.965) translateY(1px); } }
+@keyframes blink { 0%, 95%, 100% { transform: none; } 97.5% { transform: scaleY(0.15); } }
 .crew.asleep { opacity: 0.8; }
 .crew.asleep .body { filter: saturate(0.5) brightness(0.92); }
 .crew.asleep .eyes { top: 22%; }
@@ -424,6 +430,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
   .crew.egg .n { bottom: 8px; font-size: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .loading i, .ending, .banner .stars svg, .banner .best, .banner.win, .banner.jam, .banner .tile, .pad.stuck .crew .body { animation: none; }
+  .loading i, .ending, .banner .stars svg, .banner .best, .banner.win, .banner.jam, .banner .tile, .pad.stuck .crew .body,
+  .col .front .crew.ready .body, .col .front .crew .eyes i, .pad .crew .eyes i { animation: none; }
   .progress i, .crew .body { transition: none; }
 }
