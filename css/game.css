@@ -125,6 +125,29 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .loading i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes wait { 50% { transform: translateY(-8px); opacity: 1; } }
 
+/* ---- the level's power-up (js/main.js showPower): top right of the stage, glass like the top bar,
+   48 px tall; it glows out of room when it would help, goes dark while it asks for a line or a pad,
+   and dims once used ---- */
+.power {
+  position: absolute; top: 8px; right: 10px; z-index: 2; min-height: 48px; min-width: 48px; display: flex; align-items: center; gap: 7px;
+  padding: 0 14px 0 10px; border-radius: 16px; background: var(--glass); border: 1.5px solid var(--glass-edge);
+  font-weight: 900; font-size: 16px; text-align: left; box-shadow: 0 3px 10px rgba(31, 37, 71, 0.1);
+}
+.power[hidden] { display: none; }
+.power:active:not(.used) { transform: translateY(2px); }
+.power .pi { width: 26px; height: 26px; flex: none; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.power .w { display: grid; line-height: 1.05; }
+.power small { font-size: 12px; font-weight: 800; color: var(--ink-soft); }
+.power.used { opacity: 0.45; cursor: default; }
+.power.armed { background: rgba(31, 37, 71, 0.9); border-color: rgba(31, 37, 71, 0.9); color: #fff; }
+.power.armed .pi { stroke: #fff; }
+.power.armed small { color: #c9cde4; }
+.power.glow { background: #fff6c9; border-color: #ffc531; animation: power-glow 1s ease-in-out infinite; }
+@keyframes power-glow { 50% { box-shadow: 0 0 0 5px rgba(255, 197, 49, 0.45), 0 0 22px rgba(255, 197, 49, 0.8); } }
+/* while a swap waits for a line, the fronts get a dashed ring; while a lift waits, the taken pads do */
+.queues.pick .front { outline: 3px dashed var(--ink); outline-offset: 2px; border-radius: 30px; }
+.pads.pick .pad:has(.crew) { outline: 3px dashed var(--ink); outline-offset: 2px; cursor: pointer; }
+
 /* ---- launch pads ---- */
 .pads { display: flex; justify-content: center; gap: 10px; padding: 6px 10px 10px; min-height: calc(var(--pad) + 16px); } /* room kept while loading: a level has 3 to 5 pads */
 .pad {
@@ -136,6 +159,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 /* a crew member is parked here, waiting for the cubes covering its colour to go */
 .pad.waiting { border-style: dashed; border-color: rgba(74, 80, 120, 0.45); background: rgba(255, 255, 255, 0.35); }
 .pad.stuck { animation: stuck 0.9s ease-in-out infinite; }
+.pads.six { gap: 6px; --pad: 52px; --crew: 48px; } /* five pads and the extra one: still over 44 px each */
 @keyframes stuck { 50% { box-shadow: inset 0 3px 8px rgba(31, 37, 71, 0.16), 0 0 0 3px #ff4b5c; } }
 
 /* ---- crew ---- */

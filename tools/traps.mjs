@@ -19,7 +19,7 @@
 //                                         leaves the level won with at least as many trap moments,
 //                                         until one to three moments have a trap; then prints it
 //                                         as `lines`, measured, like search --measure
-//   node tools/traps.mjs design --level=6 [--seed=1 --steps=200 --tune --undos=0]
+//   node tools/traps.mjs design --level=6 [--seed=1 --steps=200 --tune --undos=0 --quick=60]
 //                                         the same, starting from level 6's own lines; with
 //                                         --tune it keeps going until rushing (the hasty greedy
 //                                         player) wins no more than 6 points above waiting and the
@@ -39,7 +39,7 @@ import { pathToFileURL } from 'node:url';
 import { LEVELS, buildLevel, dealLevel, modelFor, rng } from '../js/levels.js';
 import { MODELS } from '../js/models.js';
 import { cloneBoard, deploy, settle, revealLone } from '../js/logic.js';
-import { plan, lineHolds, firingTime, greedyCheck, hastyCheck, forecastCheck, backtrackCheck, greedyRate, hastyRate } from './players.mjs';
+import { plan, lineHolds, firingTime, greedyCheck, hastyCheck, forecastCheck, backtrackCheck, powerCheck, backtrackPowerCheck, greedyRate, hastyRate, measure, forecastFirst, backtrack, LAND } from './players.mjs';
 
 const BUDGET = 30000;
 
@@ -164,6 +164,14 @@ if (cmd === 'check') {
     mix: Number(opt('mix', 0.1)), flip: Number(opt('flip', 0.8)), deal: Number(opt('deal', 0)),
   };
   const rand = rng(Number(opt('seed', 1))), steps = Number(opt('steps', 200));
+  // --quick=60 judges each change with 60 plays of each player (a third of that for the undo player)
+  // instead of the level tests' own 120 (300 for greedy, done as 120 here), from the same seeds: much
+  // faster on the big sculptures; the board it settles on is then measured in full, as the tests do.
+  const quick = Number(opt('quick', 0));
+  const looks = quick ? {
+    follow: b => measure(forecastFirst, b, 779, quick), power: b => measure((x, r) => forecastFirst(x, r, LAND, true), b, 779, quick),
+    back: b => measure(backtrack, b, 781, Math.ceil(quick / 3)), backPower: b => measure((x, r) => backtrack(x, r, 50, LAND, true), b, 781, Math.ceil(quick / 3)),
+  } : { follow: forecastCheck, power: powerCheck, back: backtrackCheck, backPower: backtrackPowerCheck };
   const names = modelFor(def).names;
   const L0 = level >= 0 ? buildLevel(level) : dealLevel(def);
   // The lines as plain crew, and the board they make.
@@ -213,19 +221,22 @@ if (cmd === 'check') {
     // the follower's and undo player's measures are kept on the result, for the end not to run them again.
     if (tune && moments >= 1 && moments <= 3 && (!p.holds || !((r.fire = firingTime(st, p.line)) <= 30))) r.score = 40 - 0.3;
     else if (tune && moments >= 1 && moments <= 3) {
-      const g = greedyRate(st, rng(1777), 120), h = hastyRate(st, rng(1778), 120);
+      const g = greedyRate(st, rng(1777), quick || 120), h = hastyRate(st, rng(1778), quick || 120);
       const [lo, hi] = def.greedy || [0, 100];
       r.quick = { greedy: g, hasty: h };
       r.miss = Math.max(0, h - g - 6) + (lo > 0 ? Math.max(0, lo + 3 - g) : 0) + (hi < 100 ? Math.max(0, g - hi + 3) : 0)
         + (level >= 3 ? Math.max(0, g - 99) : 0) + (level >= 1 ? Math.max(0, h - 99) : 0);
+      // On a level built around its power-up (`needs`), the follower and the undo player use it, and
+      // then the follower who never uses it must win at most the level's `bare` band (2 points inside).
       if (def.follow) {
         if (r.miss) r.miss += 2000;
         else {
-          const f = r.quick.follow = (r.fc = forecastCheck(st)).rate, [flo, fhi] = def.follow;
+          const f = r.quick.follow = (r.fc = def.needs ? looks.power(st) : looks.follow(st)).rate, [flo, fhi] = def.follow;
           r.miss = (flo > 0 ? Math.max(0, flo + 2 - f) : 0) + (fhi < 100 ? Math.max(0, f - fhi + 2) : 0);
           if (r.miss) r.miss += 1000;
+          else if (def.needs && (r.quick.bare = (r.bare = looks.follow(st)).rate) > def.bare[1] - 2) r.miss = 500 + r.quick.bare - def.bare[1] + 2;
           else {
-            const u = r.quick.undos = (r.back = backtrackCheck(st)).undos;
+            const u = r.quick.undos = (r.back = def.needs ? looks.backPower(st) : looks.back(st)).undos;
             r.miss = u === null ? 100 : Math.max(0, u - Number(opt('undos', def.undos)));
           }
         }
@@ -253,7 +264,9 @@ if (cmd === 'check') {
   const holds = tune || lineHolds(st, best.line), fire = tune ? best.fire : firingTime(st, best.line);
   // Done only for a line the level tests take: it holds with the sends overlapping, and fires within 30 s.
   if (!holds || !(fire <= 30)) { console.log(JSON.stringify({ done: false, moments: best.moments, holds, fire })); process.exit(1); }
-  const fc = best.fc ?? forecastCheck(st), back = best.back ?? backtrackCheck(st), greedy = greedyCheck(st), hasty = hastyCheck(st);
+  const kept = !quick; // measures made with fewer plays (--quick) are made again in full
+  const fc = (kept && best.fc) || (def.needs ? powerCheck(st) : forecastCheck(st)), back = (kept && best.back) || (def.needs ? backtrackPowerCheck(st) : backtrackCheck(st)), greedy = greedyCheck(st), hasty = hastyCheck(st);
+  const bare = def.needs ? ((kept && best.bare) || forecastCheck(st)).rate : null;
   // Tuned, done only when the full measures pass the level tests too, which the quick looks only estimate.
   const [lo, hi] = def.greedy || [0, 100], undos = Number(opt('undos', def.undos));
   const misses = !tune ? [] : [
@@ -264,8 +277,9 @@ if (cmd === 'check') {
     def.follow && (fc.rate < def.follow[0] || fc.rate > def.follow[1]) && `the forecast follower wins ${fc.rate}%, outside ${def.follow.join('-')}%`,
     def.follow && (back.undos === null || back.undos > undos) && `the backtracking player's median is ${back.undos ?? 'no win'} undos, more than ${undos}`,
     back.rate < fc.rate && 'undo makes the forecast follower worse',
+    def.needs && bare > def.bare[1] && `without the power-up the forecast follower wins ${bare}%, over ${def.bare[1]}%`,
   ].filter(Boolean);
   console.log(JSON.stringify({ done: !misses.length, ...misses.length && { misses }, moments: best.moments, traps: best.traps, solution: best.line, lines: linesOf(st, names), pads: def.pads, crew: st.columns.flat().length, holds, fire,
-    greedy, hasty, follow: fc.rate, undos: back.undos, backRate: back.rate }));
+    greedy, hasty, follow: fc.rate, undos: back.undos, backRate: back.rate, ...(def.needs && { bare }) }));
   if (misses.length) process.exit(1);
 }

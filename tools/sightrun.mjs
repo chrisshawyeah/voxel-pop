@@ -38,7 +38,7 @@ for (const n of levels) {
       for (const s of r.shots) {
         tally.shots++;
         if (wasStall) tally.stall++;
-        { const vs = R.VIEW_STEP; const vy = st.spin ? Math.floor(st.yaw / vs) * vs + vs / 2 : st.yaw; const c = cam(st, vy, st.pitch, 0.66); const px = pixels(st, c.pos, c.at, FOV, 0.66, 390, 590).get(s.cell) || 0; if (!px) { if (wasStall) tally.stall0++; else tally.step0++; } }
+        { const vs = R.viewStep(st); const vy = st.spin ? Math.floor(st.yaw / vs) * vs + vs / 2 : st.yaw; const c = cam(st, vy, st.pitch, 0.66); const px = pixels(st, c.pos, c.at, FOV, 0.66, 390, 590).get(s.cell) || 0; if (!px) { if (wasStall) tally.stall0++; else tally.step0++; } }
         // the board as the shot leaves: the cube is still there (taken, not removed)
         for (const [name, [asp, W, H]] of Object.entries(ASPECTS)) {
           const c = cam(st, st.yaw, st.pitch, asp);

@@ -70,7 +70,7 @@ try {
             return S.pixels({ sx: st.sx, sy: st.sy, sz: st.sz, cells }, cam, at, 14, W / H, W * 2, H * 2);
           };
           // What the rules looked from: the middle of the turning step while it turns (js/logic.js viewYaw).
-          const ruleYaw = R.yawRad(st.spin ? Math.floor(st.yaw / R.VIEW_STEP) * R.VIEW_STEP + R.VIEW_STEP / 2 : st.yaw);
+          const vs = R.viewStep(st), ruleYaw = R.yawRad(st.spin ? Math.floor(st.yaw / vs) * vs + vs / 2 : st.yaw);
           const dYaw = Math.abs(Math.atan2(Math.sin(v.shown[0] - ruleYaw), Math.cos(v.shown[0] - ruleYaw))) * 180 / Math.PI;
           const dPitch = Math.abs(v.shown[1] - R.pitchRad(st.pitch)) * 180 / Math.PI;
           // How far the screen turned while the shot flew (for a landing).
