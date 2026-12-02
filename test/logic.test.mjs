@@ -1259,7 +1259,10 @@ test('a win with every level showing: the next level waits for the page to close
       let state = 'play', gen = 1, current = 2, clearedMask = 0, cleanMask = 0, att = { undos: 1 }, L, jamClock = 0, winClock = 0, clock = 0, partyTimer = 0;
       const noop = () => {}, wonOn = [], bestStars = [0, 0, 0, 0, 0, 0], LEVELS = bestStars.map(() => ({ name: 'L' }));
       const LAST = 5, ALL = 63, NEXT_AFTER = 2400, PRINTS_KEY = 'p', CLEARED_KEY = 'c', CLEAN_KEY = 'k', STARS_KEY = 's', SAVE_KEY = 'v';
-      const $ = () => ({}), store = { set: noop }, stage = { finale: noop }, fx = { party: noop }, buzz = { tick: noop }, sound = { win: noop, unlock: noop };
+      const $ = () => ({}), store = { set: noop }, stage = { finale: noop }, fx = { party: noop, floats: [] }, buzz = { tick: noop }, sound = { win: noop, unlock: noop, start: noop };
+      // The cartoon moments (js/juice.js) and the reduced-motion test the win and a level's start call.
+      const juice = { shake: noop, hush: noop, resetCombo: noop, stopCounters: noop, intro: noop, hideIntro: noop }, calm = () => true, stageReady = true;
+      let fullOf = null;
       const closePreview = noop, inspect = noop, teach = noop, forgetAttempt = noop, shapeOf = noop, showStar = noop, sayWon = noop, ending = noop;
       const starsFor = () => 2, bit = n => 2 ** n, setTimeout = fn => env.timers.push(fn);
       const levelsBox = {
@@ -1267,7 +1270,7 @@ test('a win with every level showing: the next level waits for the page to close
         close() { this.open = false; env.fired.push(...env.heard.splice(0)); },
         addEventListener(type, fn, o) { if (type === 'close' && o.once) env.heard.push(fn); },
       };
-      const R = { Attempt: class {} }, buildLevel = () => ({}), savedAttempt = () => null, saveAttempt = noop, syncAddress = noop;
+      const R = { Attempt: class {} }, buildLevel = () => ({ board: { columns: [] } }), savedAttempt = () => null, saveAttempt = noop, syncAddress = noop;
       const lessonBreak = noop, showBoard = noop, lookAtBoard = noop, say = noop, showPower = noop;
       let armed = null; // the power-up's button (win() puts an armed one away)
       const reloadAt = n => { state = 'gone'; env.starts.push([n, 'reload']); return true; };
@@ -1599,7 +1602,7 @@ test('chips an undo clears leave the screen even when a shot lands before the ne
     m.clearUpdateRanges(); sent = m.version;
   };
   const s = Object.assign(Object.create(Stage.prototype), {
-    chips, chipNext: 0, chipSpan: 0, puffs: [], rings: [], yaw: 0, pitch: 0.39, wob: 0, wobV: 0, drop: null,
+    chips, chipNext: 0, chipSpan: 0, puffs: [], rings: [], yaw: 0, pitch: 0.39, wob: 0, wobV: 0, drop: null, big: 1,
     mesh: null, flashes: new Map(), pops: [], size: null, lens: null, spin: new THREE.Group(), sculpt: new THREE.Group(),
     renderer: { render: draw },
     chipState: Array.from({ length: 1400 }, () => ({ life: 0, max: 1, size: 1, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3() })),

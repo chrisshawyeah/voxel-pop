@@ -30,6 +30,7 @@
      and the two files of three.js in vendor) is fetched after them, once the pads and crew are drawn (js/main.js) -->
 <link rel="modulepreload" href="js/fx.js">
 <link rel="modulepreload" href="js/audio.js">
+<link rel="modulepreload" href="js/juice.js">
 <link rel="modulepreload" href="js/levels.js">
 <link rel="modulepreload" href="js/logic.js">
 <link rel="modulepreload" href="js/models.js">
@@ -79,6 +80,11 @@
     <!-- the level's power-up, one use (js/main.js showPower) -->
     <button class="power" id="power" type="button" hidden><svg class="pi" viewBox="0 0 24 24" aria-hidden="true"></svg><span class="w"><b id="power-name"></b><small id="power-sub"></small></span></button>
     <div class="loading" id="loading"><div class="shape"><span class="cubes"><i></i><i></i><i></i></span><b id="loading-words">Building the sculpture</b></div></div>
+    <div class="flash" id="flash" aria-hidden="true"></div>
+    <div class="rays" id="rays" aria-hidden="true" hidden></div>
+    <!-- the level's card as it starts, and the combo's words (js/juice.js); taps go through both -->
+    <div class="intro" id="intro" aria-hidden="true" hidden><small></small><b></b></div>
+    <div class="combo" id="combo" aria-hidden="true" hidden></div>
     <div class="hint" id="hint" role="status" hidden></div>
     <div class="banner" id="banner" role="status" hidden></div>
     <div class="ending" id="ending" role="status" hidden><b id="ending-title">All levels cleared</b><span id="ending-sub">Tap to play again</span></div>
