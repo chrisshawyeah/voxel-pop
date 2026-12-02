@@ -26,7 +26,7 @@ function el() {
     classList: { toggle: (c, on) => (on ? e.cls.add(c) : e.cls.delete(c)), add: c => e.cls.add(c), remove: c => e.cls.delete(c) },
     setAttribute: (k, v) => { e.attrs[k] = String(v); }, removeAttribute: k => { delete e.attrs[k]; },
     querySelector: () => el(), querySelectorAll: () => [], getBoundingClientRect: () => ({ left: 0, top: 0, width: 40, height: 40 }),
-    animate() {}, getAnimations: () => [], children: [],
+    animate() {}, getAnimations: () => [], children: [], appendChild() {},
   };
   return e;
 }
@@ -35,13 +35,14 @@ function page(att, look, state) {
   const env = { nope: 0, said: [] };
   const els = {};
   const $ = id => els[id] || (els[id] = el());
-  const make = new Function('R', 'V', 'att', 'look', 'env', '$', `
+  const make = new Function('R', 'V', 'att', 'look', 'env', '$', 'mk', `
     let st = att.board, state = ${JSON.stringify(state)}, stageReady = true, jamClock = 1, quietPads = false, lesson = null;
     const POWER_LOOK = { pad: { name: 'Extra pad', ask: '', icon: '' }, swap: { name: 'Swap', ask: 'Tap a line', icon: '' }, lift: { name: 'Lift', ask: 'Tap a pad', icon: '' } };
     const sound = { unlock() {}, nope() { env.nope++; }, power() {}, reveal() {} }, buzz = { tick() {} };
-    const padEls = st.slots.map(() => $('pad')), padState = [], fx = { comet() {}, ring() {}, spark() {} };
+    const padEls = st.slots.map(() => mk()), padState = [], fx = { comet() {}, ring() {}, spark() {} };
     const calm = () => true, closePreview = () => {}, inspect = () => {}, powerBurst = () => {}, say = t => env.said.push(t);
-    const boardChanged = () => {}, saveAttempt = () => {}, renderPads = () => {}, renderPad = () => {}, renderQueues = () => {};
+    const boardChanged = () => {}, saveAttempt = () => {}, renderPads = () => {}, renderQueues = () => {};
+    const crewEl = () => mk(), markEl = () => mk(), gauge = () => {}, padLabel = () => {};
     const showReach = () => {}, teach = () => {}, announce = () => {}, crewName = () => '', flyFrom = () => {}, arc = () => {};
     let armed = null;
     const document = { activeElement: null }, countHint = () => {}, learn = () => {}, LESSON_MS = 2500, PARK = 2;
@@ -50,10 +51,11 @@ function page(att, look, state) {
     ${mainPart('showPower')}
     ${mainPart('onPower')}
     ${mainPart('usePowerNow')}
+    ${mainPart('renderPad')}
     ${mainPart('onSend').replace(/\n  if \(state !== 'play'[\s\S]*\n}\n$/, '\n}\n')}
-    return { onPower, usePowerNow, onSend, showPower, get armed() { return armed; }, get state() { return state; }, setState(s) { state = s; } };
+    return { onPower, usePowerNow, onSend, showPower, renderPad, get armed() { return armed; }, get state() { return state; }, setState(s) { state = s; } };
   `);
-  return Object.assign(make(R, V, att, look, env, $), { env, $ });
+  return Object.assign(make(R, V, att, look, env, $, el), { env, $ });
 }
 const levelWith = kind => LEVELS.findIndex(d => d.power === kind && (kind !== 'pad' || d.pads < R.MAX_PADS));
 
@@ -179,8 +181,9 @@ test('a lift armed while its last crew member leaves its pad is put away', () =>
   const p = page(att, V.newLook(), 'play');
   p.onPower();
   assert.equal(p.armed, 'lift');
-  att.board.slots.fill(null); // the crew member fired its last shot and left (leave(), renderPad())
-  p.showPower();
+  const pad = att.board.slots.findIndex(Boolean);
+  att.board.slots[pad] = null; // the crew member fired its last shot and left (leave())
+  p.renderPad(pad);
   assert.equal(p.armed, null, 'nothing left to lift');
 });
 
@@ -191,4 +194,14 @@ test('the power-up button is not shown over the win\'s card or the ending', () =
     p.showPower();
     assert.equal(p.$('power').hidden, hidden, state);
   }
+});
+
+test('a swap armed while the lines go down to one crew member each is put away', () => {
+  const att = new R.Attempt(R.cloneBoard(buildLevel(levelWith('swap')).board));
+  const p = page(att, V.newLook(), 'play');
+  p.onPower();
+  assert.equal(p.armed, 'swap');
+  att.board.columns = att.board.columns.map(c => c.slice(0, 1));
+  p.showPower();
+  assert.equal(p.armed, null, 'no line a swap could take');
 });
