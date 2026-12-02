@@ -146,7 +146,7 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   little; the sculpture stays still for a moment after you let go, then takes up its own turn
   again. While you hold it the crew aim at what you see, and a saved attempt keeps every turn, so
   it comes back to the same cubes. While you turn it fast, by a swipe or the flick after it (more
-  than twice as fast as it turns on its own, `WHIRL` in `js/logic.js`), the crew hold their shots,
+  than twice as fast as it turns on its own, `WHIRL` in `js/logic.js`), or tilt it about as fast, the crew hold their shots,
   so a cube they aim at does not spin out of sight before it pops; they fire again once it slows. A shot
   already in the air when the swipe starts still lands. The screen always shows the sculpture where the rules look
   from: turning on its own (at 3x too) it never trails the turn, and when the camera swings round
