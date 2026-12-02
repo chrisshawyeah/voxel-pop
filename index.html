@@ -3,15 +3,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+  // Errors from the very first moment are kept for js/report.js, which tells GlitchTip about them; it
+  // loads only once the page has, so it never holds up the first screen (5dec).
+  window.__errs = [];
+  addEventListener('error', function (e) { if (__errs.length < 8) __errs.push([e.error || { message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno }, 'onerror']); });
+  addEventListener('unhandledrejection', function (e) { if (__errs.length < 8) __errs.push([e.reason, 'onunhandledrejection']); });
+  addEventListener('load', function () { setTimeout(function () { import('./js/report.js').catch(function () {}); }, 0); });
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="build" content="dev">
 <meta name="theme-color" content="#a9d6ff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Crumble Crew">
-<meta name="description" content="Crumble Crew: send your crew up to pop cube sculptures, one colour at a time. Levels only.">
-<title>Crumble Crew</title>
+<meta name="apple-mobile-web-app-title" content="Blockers">
+<meta name="description" content="Blockers: send your crew up to pop cube sculptures, one colour at a time. Levels only.">
+<title>Blockers</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -26,15 +34,16 @@
 <link rel="modulepreload" href="js/levels.js">
 <link rel="modulepreload" href="js/logic.js">
 <link rel="modulepreload" href="js/models.js">
+<link rel="modulepreload" href="js/view.js">
 </head>
 <body>
 <div id="app">
   <header class="top">
     <button class="undo" id="undo" aria-label="Undo the last send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
     <button class="nav" id="prev" aria-label="Previous level"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button>
-    <button class="title" id="again" aria-label="Restart this level">
+    <button class="title" id="again" aria-haspopup="dialog">
       <h1 id="level-name">&nbsp;</h1>
-      <span class="sub"><span id="level-sub">&nbsp;</span><span class="star" id="star" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="m12 2.8 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.6l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></svg></span><svg class="redo" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></span>
+      <span class="sub"><span id="level-sub">&nbsp;</span><span class="star" id="star" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="m12 2.8 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.6l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></svg></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
       <span class="progress" id="progress" aria-hidden="true"><i></i></span>
     </button>
     <button class="nav" id="next" aria-label="Next level"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
@@ -85,6 +94,20 @@
   <div class="preview" id="preview" role="dialog" tabindex="-1" hidden></div>
   <p class="sr" id="sr" aria-live="polite"></p>
 </div>
+<!-- every level on one page: the level's name opens it (js/main.js openLevels) -->
+<dialog class="levels" id="levels" aria-labelledby="levels-title">
+  <div class="sheet">
+    <header>
+      <h2 id="levels-title">Levels <small id="levels-total"></small></h2>
+      <button class="close" id="levels-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="scroll">
+      <ol id="levels-list"></ol>
+      <section class="more" aria-labelledby="more-title"><h3 id="more-title">More games</h3><ul id="more-games"></ul></section>
+    </div>
+    <footer><button class="restart" id="restart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg><span id="restart-words">Restart this level</span></button></footer>
+  </div>
+</dialog>
 <canvas id="fx"></canvas>
 
 <label id="haptic" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>

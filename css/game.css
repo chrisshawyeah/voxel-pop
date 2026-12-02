@@ -1,4 +1,4 @@
-/* Crumble Crew. Pastel daylight, white glass pads, round jelly crew. */
+/* Blockers. Pastel daylight, white glass pads, round jelly crew. */
 :root {
   --ink: #1f2547;
   --ink-soft: #4a5078;
@@ -28,7 +28,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
   padding: env(safe-area-inset-top) 0 0;
 }
 
-/* ---- top bar: undo, previous level, the level's name (tap to restart) with its progress, next
+/* ---- top bar: undo, previous level, the level's name (tap for every level) with its progress, next
    level, and the sound button. Undo and sound are the same size, so the name stays in the middle. ---- */
 .top { display: grid; grid-template-columns: 36px 46px minmax(0, 1fr) 46px 36px; align-items: center; padding: 8px 8px 0; gap: 6px; }
 .nav {
@@ -44,7 +44,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .title h1 { margin: 0; font-size: 24px; font-weight: 900; letter-spacing: 0.3px; line-height: 1.15; }
 .title .sub { display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 20px; font-size: 15px; font-weight: 800; color: var(--ink-soft); }
 .title .sub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.title .redo { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--ink-soft); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.title .chev { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--ink-soft); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 /* one small star once the level has been cleared clean (won with no undo) */
 .title .star { display: grid; flex: none; }
 .title .star[hidden] { display: none; }
@@ -121,7 +121,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .sound[aria-pressed="false"] .speaker { fill: var(--ink-soft); }
 
 /* ---- 3D stage ---- */
-.stage { position: relative; flex: 1; min-height: 200px; touch-action: none; -webkit-touch-callout: none; } /* our lens, not the phone's magnifier */
+.stage { position: relative; flex: 1; min-height: 200px; touch-action: none; -webkit-touch-callout: none; } /* no phone magnifier or menu on a long press */
 #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .banner {
   position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 20px);
@@ -395,6 +395,80 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .crew.mini.egg .n { bottom: 8px; font-size: 19px; }
 .preview .pool { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; font-size: 13px; font-weight: 800; color: var(--ink-soft); }
 .preview .pool span { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* ---- every level on one page, over the game: the level's name at the top opens it. A tile per
+   level (its number, name and best stars), "Playing" on the one being played, "Half-played" on one
+   left half-played; under them a row of Chris's other games; Restart at the foot. Four tiles a row on
+   a phone, five from 600 px wide; the tiles and games scroll when the window is short. Every tile,
+   card and button is at least 44 px each way. ---- */
+.levels {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  color: var(--ink); background: linear-gradient(180deg, #a9d6ff 0%, #cfe6ff 38%, #ffdcef 78%, #ffe8cf 100%);
+}
+.levels[open] { display: flex; justify-content: center; }
+.levels::backdrop { background: transparent; }
+.levels .sheet {
+  display: flex; flex-direction: column; width: 100%; max-width: 560px; height: 100%;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.levels header { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; padding: 10px 12px 4px; }
+.levels h2 { grid-column: 2; margin: 0; text-align: center; font-size: 24px; font-weight: 900; line-height: 1.1; }
+.levels h2 small { display: block; margin-top: 2px; font-size: 14px; font-weight: 800; color: var(--ink-soft); }
+.levels .close {
+  grid-column: 3; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+  background: var(--glass); border: 1.5px solid var(--glass-edge);
+}
+.levels .close svg { width: 20px; height: 20px; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
+.levels .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.levels ol {
+  list-style: none; margin: 0; padding: 12px 12px 14px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 8px; align-content: start;
+}
+.levels .lv {
+  position: relative; width: 100%; height: 100%; min-height: 98px; display: grid; justify-items: center; align-content: center; gap: 3px;
+  padding: 8px 4px; border-radius: 16px; background: var(--glass); border: 1.5px solid var(--glass-edge);
+  scroll-margin-top: 8px; /* the page scrolls a tile into view with its tag (top: -8px) showing too */
+}
+.levels .lv b { font-size: 24px; font-weight: 900; line-height: 1.05; }
+.levels .lv .nm { font-size: 13px; font-weight: 800; line-height: 1.15; text-align: center; color: var(--ink-soft); overflow-wrap: anywhere; }
+.levels .lv .stars { display: flex; gap: 1px; }
+.levels .lv .stars svg { width: 15px; height: 15px; stroke-width: 1.8; stroke-linejoin: round; }
+.levels .lv .stars svg.on { fill: #ffc531; stroke: #a8740a; }
+.levels .lv .stars svg.off { fill: #e6e8f2; stroke: #6b7194; }
+.levels .lv[aria-current] { background: #fff; border: 2.5px solid var(--ink); }
+.levels .tag {
+  position: absolute; top: -8px; left: 50%; transform: translateX(-50%); padding: 1px 6px 2px; border-radius: 8px;
+  font-size: 11px; font-weight: 900; line-height: 1.1; white-space: nowrap;
+}
+.levels .tag.now { background: var(--ink); color: #fff; }
+.levels .tag.kept { background: #fff; color: var(--ink-soft); border: 1.5px dashed rgba(74, 80, 120, 0.8); }
+/* Chris's other games, one card each (MORE_GAMES in js/main.js) */
+.levels .more { padding: 0 12px 10px; }
+.levels .more h3 { margin: 0 0 6px; font-size: 15px; font-weight: 900; color: var(--ink-soft); }
+.levels .more ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.levels .game {
+  display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 14px; border-radius: 16px;
+  background: var(--glass); border: 1.5px solid var(--glass-edge); color: var(--ink); text-decoration: none; font-size: 16px; font-weight: 800;
+}
+.levels .game span { flex: 1; min-width: 0; }
+.levels .game b { font-weight: 900; }
+.levels .game svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.levels .game:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.levels footer { padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); }
+.levels .restart {
+  width: 100%; min-height: 50px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  background: rgba(31, 37, 71, 0.88); color: #fff; font-size: 17px; font-weight: 900;
+}
+.levels .restart svg { width: 18px; height: 18px; flex: none; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.levels .close:active, .levels .lv:active, .levels .game:active, .levels .restart:active { transform: translateY(2px); }
+@media (min-width: 600px) { .levels ol { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (max-width: 340px) { .levels ol { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-height: 520px) {
+  .levels header { padding-top: 4px; }
+  .levels .lv { min-height: 84px; }
+  .levels footer { padding-top: 4px; }
+  .levels .restart { min-height: 44px; }
+}
 
 /* read by screen readers only */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

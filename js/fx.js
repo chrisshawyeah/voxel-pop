@@ -5,7 +5,8 @@
 // second never piles effects up: shots by the rules themselves (each one is a shot in the air), the
 // rest by the counts below, the oldest giving way first.
 
-const NEAR = 2 / 3;   // the cube starts to glow for the last third of a shot's flight (0.1 s)
+const NEAR = 2 / 3;   // the cube starts to glow for the last third of a shot's flight (js/render.js GLOW:
+                      // 67 ms, as a shot flies R.FLIGHT ticks, 0.2 s at 45 ticks a second)
 const TRAIL = 6;      // points kept of each shot's path, for its tail
 const WHOLE = 48;     // shots drawn whole (ink edge, tail, shine); past that, a big sculpture's
                       // volleys, the rest are drawn as plain pellets, in one path per colour

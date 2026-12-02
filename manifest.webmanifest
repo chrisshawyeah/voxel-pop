@@ -1,6 +1,6 @@
 {
-  "name": "Crumble Crew",
-  "short_name": "Crumble Crew",
+  "name": "Blockers",
+  "short_name": "Blockers",
   "description": "Send your crew up to pop cube sculptures, one colour at a time.",
   "start_url": "./",
   "scope": "./",

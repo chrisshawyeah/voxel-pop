@@ -1,4 +1,4 @@
-# Crumble Crew, the iPhone app
+# Blockers, the iPhone app
 
 An Expo app whose one screen is a full-screen web view of the game at
 https://chrisshawyeah.github.io/voxel-pop/ . Game changes need no new install. The page decides
@@ -13,5 +13,7 @@ and `assets/` over it, add `react-native-webview`, `npx expo prebuild -p ios`, t
 Release for `generic/platform=iOS` unsigned. Sign on the MacBook and install with
 `xcrun devicectl device install app`.
 
-Bundle id `com.everdonestudio.crumblecrew`. `install-iphone.sh` signs and installs; it reads the
-team, certificate, profile and phone from `signing.env`, which is not in the repository.
+Bundle id `com.everdonestudio.crumblecrew`, kept from when the game was Crumble Crew, so the app
+updates in place; since 2dec it shows as Blockers and builds as `Blockers.app`. `install-iphone.sh`
+signs and installs; it reads the team, certificate, profile and phone from `signing.env`, which is
+not in the repository.

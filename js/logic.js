@@ -19,15 +19,20 @@
 // Time runs in ticks. In one tick the sculpture turns by st.spin, then every pad that can fire
 // sends one shot. A shot picks its cube when it leaves (that cube is then taken: no second shot
 // aims at it) and the cube is removed, opening the cubes behind it, only when the shot lands,
-// FLIGHT ticks later. The game runs one tick every 1/30 s, or FAST times as often while there is
+// FLIGHT ticks later. The game runs TICK_RATE ticks a second, or FAST times as many while there is
 // nothing to send (pace() below); the test players run the same ticks back to back, so a player
 // who waits for the pads to stop sees exactly the board the checks saw, and the timed ones keep
 // the game's clock (pace()) to play each winning line with the sends overlapping in time
 // (tools/players.mjs).
 
 export const START_SLOTS = 5; // launch pads, unless the level says otherwise (pads: in levels.js)
-export const FLIGHT = 9;      // ticks from a shot leaving its pad to landing (9 x 1/30 s = 0.3 s)
-export const FAST = 3;        // how much faster the ticks run while there is nothing to send (pace)
+// Ticks a second at normal speed: 45 since 2dec ("make normal speed 1.5x"), 30 before. Everything
+// the rules count in ticks (the sculpture's own turn, a shot's flight, a landing, the camera's swing
+// and how long crew wait) runs half again as fast as it did; how fast the hand turns the sculpture
+// is read in radians a second as before (WHIRL below).
+export const TICK_RATE = 45;
+export const FLIGHT = 9;      // ticks from a shot leaving its pad to landing (9 x 1/45 s = 0.2 s)
+export const FAST = 4;        // how much faster the ticks run while there is nothing to send (pace)
 // A crew member fires one shot a tick on a sculpture of up to VOLLEY_CUBES cubes, and one more for
 // every VOLLEY_CUBES more (rounded), so a sculpture ten times the size still plays in about the same
 // time: each shot still takes one cube the camera sees, the nearest first.
@@ -36,9 +41,9 @@ export const volleyFor = total => Math.max(1, Math.round(total / VOLLEY_CUBES));
 // Which version of these rules a saved attempt was played under (js/main.js keeps it with the
 // save). Add one whenever a change here makes the same sends end on a different board, so a level
 // left half-played under the old rules starts again instead of coming back wrong.
-export const RULES = 11;
+export const RULES = 15; // 2dec: the power-ups, bigger sculptures and sight (14 on main) with 45 ticks a second (14 here)
 // The view (see the top of this file). A turn of the sculpture is YAW_STEPS steps; on its own it
-// turns TURN steps a tick (about 0.41 radians a second, a turn in 15 seconds at normal speed). The
+// turns TURN steps a tick (about 0.62 radians a second, a turn in 10 seconds at normal speed). The
 // camera looks from PITCH_MIN to PITCH_MAX radians above level in PITCH_STEPS steps: from well
 // below the sculpture, looking up at its underside, to almost straight down, so with the turn the
 // player can look at it from every direction.
@@ -49,6 +54,42 @@ export const PITCH_MIN = -1.35;
 export const PITCH_MAX = 1.5;
 export const START_YAW = 391;   // about 0.6 radians: a level starts turned a little, so it reads as 3D
 export const MAX_SPIN = 64;     // the most a saved view may turn a tick
+// While the player turns the sculpture faster than WHIRL steps a tick, or tilts it faster than a step
+// of height (1.7 degrees) every two ticks, the crew hold their shots, and they fire again once it
+// slows (step()). The hand moves in real time, so these are speeds of the hand, and when the ticks
+// went from 30 to 45 a second (2dec) they kept their speed in radians a second: WHIRL is 540 steps a
+// second, 0.83 radians (18 steps a tick at 30 ticks a second, 12 at 45). A shot flies FLIGHT ticks,
+// and a cube that showed as it left could be turned out of sight by the time it lands (8nov: shots
+// that left during a swipe landed with the screen turned more than 100 degrees). A flick lets go at
+// up to FLING in js/view.js, 2.4 radians a second, which at 45 ticks a second is 35 steps a tick,
+// nearly four times TURN; it slows to under WHIRL in 0.3 s, and a shot that leaves after that lands
+// with the screen turned at most about 7 degrees, as far as the sculpture's own turn takes it in a
+// flight. At 4x (pace()) the ticks come four times as often, so a flick turns it at most 9 steps a
+// tick and the crew fire, each shot landing with the screen turned at most about 7 degrees.
+// The screen shows the hand once a frame, and a frame runs the ticks that fall in it: three at 4x in
+// frames of 1/60 s, up to nine in frames of 0.05 s (the longest js/main.js runs), and at 1x one, but
+// none in one frame of 1/60 s in four, and two in frames slower than 1/45 s. So the board takes for
+// each tick the view the hand had at that tick's moment, between where the frame before showed it and
+// where this one does, and takes a turn only once it is YAW_FOLLOW steps on (js/view.js beforeTick):
+// a tick sees the hand's speed over one tick however the ticks fall in frames (a tick after a frame
+// with none would see two frames' turn, half again a tick's). A hand that moved so fast over the
+// frame that every tick holds anyway is taken where the screen shows it, so the board never trails
+// a fast swipe by a frame (HELD_TURN, HELD_TILT in js/view.js). A turn counts over the ticks since the
+// view last moved, at most three (1/15 s, as two were at 30 ticks a second: a finger runs the ticks
+// at 1x, and a swipe that starts after the player held it still can hold from its first tick), and a
+// turn still fast over one more tick holds that tick too, unless the hand moves again by then. So the
+// tick right after a fast turn stops holds. A tilt counts over all the ticks since the height last
+// moved, so a slow tilt in the middle of a turn holds nothing. The height moves in whole steps, so a
+// tilt of a step every two ticks to a step a tick moves it in some ticks and not in others: such a
+// tilt holds from the second of two ticks in a row that move the height, and once the crew hold, it
+// keeps them holding until two ticks in a row go by without a step. So a steady tilt slower than a
+// step every two ticks (0.68 radians a second, about 95 pixels a second up or down) always fires, one
+// faster than two steps in three ticks (0.9 radians a second, 130 pixels, as a step a tick was at 30
+// ticks a second) holds within three ticks, and one between holds once the height happens to move in
+// two ticks in a row. Its own turn, a swing for crew who wait, a still sculpture and a drag slower
+// than about 75 pixels a second sideways or 95 up or down fire as before. A shot already in the air
+// when the fast turn starts still lands.
+export const WHIRL = 12;
 export const yawRad = u => (u * 2 * Math.PI) / YAW_STEPS;
 export const pitchRad = u => PITCH_MIN + (u * (PITCH_MAX - PITCH_MIN)) / (PITCH_STEPS - 1);
 export const yawUnits = rad => ((Math.round((rad * YAW_STEPS) / (2 * Math.PI)) % YAW_STEPS) + YAW_STEPS) % YAW_STEPS;
@@ -57,7 +98,8 @@ export const START_PITCH = pitchUnits(0.39); // about 22 degrees above level
 // While the sculpture turns on its own and crew on the pads have waited SEEK ticks with nothing
 // of their colour in view, the camera swings round to the nearest view that shows a fair part of
 // one of their cubes, or failing that a sliver of one (swing()), and they fire at it; the screen
-// glides there in about a fifth of a second, while the shot flies. The camera stays at that height
+// glides there first and the tick waits for it (swingNext(), js/view.js), so the cube shows as the
+// shot leaves. The camera stays at that height
 // while shots keep flying from it (the underside of a floating sculpture is eaten from below, not
 // one cube per swing), and goes back to the height the player left it at (st.home) once nothing
 // has fired or landed for LINGER ticks, or nobody waits. A shot never takes a cube the camera
@@ -70,7 +112,7 @@ export const LINGER = 30;
 // While it moves, the camera's height changes by SEEK_JUMP pitch steps every SEEK_STEP ticks (the
 // screen glides between them).
 const SEEK_STEP = 5, SEEK_JUMP = 2;
-// The latest tick a saved attempt may name (about 90 hours of play at 30 ticks a second). Ticks
+// The latest tick a saved attempt may name (about 60 hours of play at 45 ticks a second). Ticks
 // stay whole numbers far below this, so tick + FLIGHT is always exact and every replay ends.
 export const MAX_TICK = 1e7;
 export const MAX_UNDOS = 1e6;
@@ -80,9 +122,10 @@ export const index = (st, x, y, z) => x + st.sx * (y + st.sy * z);
 
 // The one targeting rule, used by the game, the checks and the test players alike: of the cubes
 // a crew member can hit now (seen by the camera, seen()), it takes the one nearest the front, the
-// nearest the camera, so turning the sculpture aims the crew; while a finger is on the sculpture,
-// the one nearest the point under it, the middle of the lens the screen shows above the thumb
-// (st.aimAt, setAim(), aimDistance()). It depends on the view only through the board's own st.yaw,
+// nearest the camera, so turning the sculpture aims the crew. With an aim set (st.aimAt, setAim(),
+// aimDistance()) it takes the one nearest that point instead: the game no longer sets one (the lens
+// above the thumb that did went on 1dec), but an attempt saved from 27nov to 1dec keeps the aims of
+// its finger and plays back with them. It depends on the view only through the board's own st.yaw,
 // st.pitch and st.aimAt, so the same taps, turns and aims give the same board every time.
 // order[i] is cell i's place in the old rule (highest first, then farthest from the middle): it
 // depends only on the grid's size, and js/levels.js still deals the crew by it.
@@ -147,9 +190,9 @@ export function makeBoard(model) {
     order: targetOrder(sx, sy, sz), zob: zobrist(cells.length), h1: 0, h2: 0,
     out: new Uint8Array(cells.length), taken: new Uint8Array(cells.length), side: new Uint8Array(cells.length),
     // What the sight checks found for each cube in this view (plainView(), faceView(), shows()):
-    // made the first time they are asked (sightCaches()), never copied with the board.
+    // made the first time they are asked (sightCaches()), left out of a lean copy (cloneBoard()).
     qKey: null, slotOf: null, cubes: 0,
-    reachR, topY,
+    reachR, topY, vstep: stepFor(reachR), // the step of the turn the rules look from (viewStep())
     // How many shots a crew member fires a tick (volleyFor()): more on a bigger sculpture, so a
     // level takes about as long to play whatever its size.
     volley: volleyFor(0),
@@ -158,6 +201,11 @@ export function makeBoard(model) {
     total: 0, cleared: 0,
     tick: 0, flying: [],
     yaw: START_YAW, pitch: START_PITCH, spin: TURN, home: START_PITCH,
+    // The turn and height the last tick looked from, so the next can tell how far the player turned
+    // and tilted it since, the last tick the view moved (by hand or on its own) and the last its
+    // height did, and the last tick on which the crew hold their shots for the hand's last move, -1
+    // when that move was slow (WHIRL).
+    looked: START_YAW, tilted: START_PITCH, turnedAt: 0, tiltedAt: 0, calm: -1,
     rev: 0, quiet: 0, aimKey: new Float64Array(n).fill(-1), aimCell: new Int32Array(n),
     // Where a finger aims the crew ([u, v] in aim points, setAim()), null with no finger down; aimGen
     // counts its changes, so what target() kept for the last aim is not used for the next.
@@ -198,8 +246,13 @@ export function makeBoard(model) {
   return st;
 }
 
-export function cloneBoard(st, sight = true) {
-  const c = sight && st.qKey; // the sight checks' memory goes with the copy unless asked not to (the undo stack)
+// A copy of the board. `lean` leaves out what the camera saw (the sight checks' memory,
+// sightCaches()): the copy an undo keeps of the board before each send carries none of it (7dec: a
+// whole copy per send, half a megabyte on the teapot, kept for every level left half-played this
+// visit, grew the page by tens of megabytes an hour). A whole copy takes that memory along, so the
+// forecast's copies start knowing what this board knows. warm() gives a lean copy its caches back.
+export function cloneBoard(st, lean = false) {
+  const c = !lean && st.qKey;
   return {
     ...st,
     cells: Uint8Array.from(st.cells),
@@ -218,6 +271,12 @@ export function cloneBoard(st, sight = true) {
     columns: st.columns.map(col => col.map(s => ({ ...s }))),
     slots: st.slots.map(s => (s ? { ...s } : null)),
   };
+}
+
+// A lean copy (cloneBoard) made whole again: what the camera saw is worked out afresh as asked.
+export function warm(st) {
+  if (!st.qKey) { sightCaches(st); st.memo = null; st.memoRev = -1; }
+  return st;
 }
 
 // The outside air reaches cell i: a cube there is now on the outside; an empty cell becomes air.
@@ -295,13 +354,27 @@ export function removeCube(st, i) {
 }
 
 // ---------- the view: what the camera sees ----------
-// While the sculpture turns, the rules look from the middle of the step of VIEW_STEP (about 2.8
-// degrees) it is in, so what is in view changes 64 times a turn, not every tick, and is worked out
-// once for each; the screen is never more than 1.4 degrees from the view the rules use. While the
-// player holds it still they look from exactly where it stands.
-export const VIEW_STEP = 64;
-const yawKey = st => (st.spin ? Math.floor(st.yaw / VIEW_STEP) : YAW_STEPS / VIEW_STEP + st.yaw);
-const viewYaw = st => (st.spin ? Math.floor(st.yaw / VIEW_STEP) * VIEW_STEP + VIEW_STEP / 2 : st.yaw);
+// While the sculpture turns, the rules look from the middle of the step of the turn it is in
+// (viewStep()), so what is in view changes once a step, not every tick, and is worked out once for
+// each; the screen is at most half a step from the view the rules use. While the player holds it
+// still they look from exactly where it stands. A step is VIEW_STEP (5.6 degrees, 64 a turn) on a
+// sculpture that reaches up to VIEW_REACH cells from its middle as it turns, and half that for each
+// doubling of its reach beyond. On a sculpture built bigger (`scale` in js/levels.js) the cubes are
+// smaller on the screen and the same angle slides a part in front across more of them, so more of
+// the cubes the rules saw through a gap show no pixel on the screen (2dec, a still sculpture seen
+// 2 degrees from the rules' view: 0.2% of them on the atom at its own size, 1.05% at 2.45 times).
+// Played as test/view.test.mjs plays at 64 a turn, the big sculptures reaching up to 24 cells took
+// such a cube with under 1% of their shots (the windmill, reaching 21.5, 0.74%; the lantern 0.95%);
+// the atom, reaching 26, with 1.1% (25 of 2,329), and at 128 a turn with 0.6%.
+export const VIEW_STEP = 64, VIEW_REACH = 24;
+const stepFor = reach => {
+  let s = VIEW_STEP;
+  for (let r = reach; r > VIEW_REACH && s > VIEW_STEP / 8; r /= 2) s /= 2;
+  return s;
+};
+export const viewStep = st => st.vstep || (st.vstep = stepFor(st.reachR));
+const yawKey = st => (st.spin ? Math.floor(st.yaw / viewStep(st)) : YAW_STEPS / viewStep(st) + st.yaw);
+const viewYaw = st => (st.spin ? Math.floor(st.yaw / viewStep(st)) * viewStep(st) + viewStep(st) / 2 : st.yaw);
 const viewKey = st => yawKey(st) * PITCH_STEPS + st.pitch;
 
 // The camera's direction seen from the sculpture, in the grid's own frame: the sculpture turned by
@@ -393,7 +466,8 @@ function sideMask(st) {
 // The sight checks' memory for each cube (st.slotOf), made the first time a check runs on a board:
 // a key (0 for none) saying which view and faces the answer is for, and the cubes that blocked its
 // lines. A copy of the board (cloneBoard()) takes it along, so the forecast's copies start knowing
-// what this board knows; the undo stack's copies leave it behind (they are rarely played again).
+// what this board knows; the undo stack's lean copies leave it behind, and warm() makes it again,
+// empty, when an undo brings one back.
 function sightCaches(st) {
   if (!st.slotOf) { // a board from an older copy: number its cubes now
     st.slotOf = new Int32Array(st.cells.length).fill(-1);
@@ -431,7 +505,8 @@ function plainView(st, i, m) {
   const n = SIDE_N[best], C = camPos(st), { sx, sy } = st;
   const px = (i % sx) + 0.5 + n[0] * 0.5, py = (Math.floor(i / sx) % sy) + 0.5 + n[1] * 0.5, pz = Math.floor(i / (sx * sy)) + 0.5 + n[2] * 0.5;
   const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
-  const b = lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L);
+  setHints(st, i, st.qBlock, u, 1);
+  const b = blocker(st, i, px, py, pz, wx / L, wy / L, wz / L);
   st.qKey[u] = key; st.qBlock[u] = b;
   return b === -1;
 }
@@ -473,6 +548,54 @@ const FACE_POINTS = [[0, 0], [0.4, 0.4], [-0.4, 0.4], [0.4, -0.4], [-0.4, -0.4]]
 // keeps them all in a list aside (st.fMore, st.sMore), so a hidden cube is looked at again only when
 // a cube that hid it goes.
 const F_KEEP = 8;
+// The walk along the grid (lineFrom()) is the costly part of the sight checks. When a cube is looked
+// at again, from a new step of the view or for a swing (swing()), the cubes that blocked its lines the
+// last time mostly block them still: a line that runs through the inside of one of those cubes'
+// cells (a hair in from its faces) would meet that cube, or one before it, so it is blocked, and no
+// walk is needed. The answer is the walk's own either way; only which cube is kept as the one that
+// blocked can differ, and any cube on the line does (blocked stays blocked while it is there).
+const HINT = new Int32Array(F_KEEP), HX = new Float64Array(F_KEEP), HY = new Float64Array(F_KEEP), HZ = new Float64Array(F_KEEP);
+let hints = 0;
+// The cubes still on the board among blocks[at] to blocks[at + n - 1], each once, as the hints for
+// cube i's lines. kept(): how many a check kept the last time (none when the cube showed, 255).
+const kept = k => (k === 255 ? 0 : Math.min(k, F_KEEP));
+function setHints(st, i, blocks, at, n) {
+  hints = 0;
+  if (!blocks || at < 0) return;
+  const { sx, sy, cells } = st;
+  for (let q = at; q < at + n; q++) {
+    const b = blocks[q];
+    if (b === i || !(cells[b] > 0)) continue;
+    let h = 0;
+    while (h < hints && HINT[h] !== b) h++;
+    if (h < hints) continue;
+    HINT[hints] = b; HX[hints] = b % sx; HY[hints] = Math.floor(b / sx) % sy; HZ[hints] = Math.floor(b / (sx * sy));
+    hints++;
+  }
+}
+// The first hint whose cell the line from (px, py, pz) in direction (vx, vy, vz) runs through, a
+// hair in from its faces and past where lineFrom() starts, or -1 when it misses them all. A hint
+// that blocks goes to the front, as the face's next line likely runs through it too.
+const HAIR = 1e-6;
+function hinted(px, py, pz, vx, vy, vz) {
+  for (let h = 0; h < hints; h++) {
+    const bx = HX[h], by = HY[h], bz = HZ[h];
+    let lo = 1e-3, hi = Infinity, a, b;
+    if (vx) { a = (bx + HAIR - px) / vx; b = (bx + 1 - HAIR - px) / vx; if (a > b) { const t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b; } else if (px <= bx + HAIR || px >= bx + 1 - HAIR) continue;
+    if (vy) { a = (by + HAIR - py) / vy; b = (by + 1 - HAIR - py) / vy; if (a > b) { const t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b; } else if (py <= by + HAIR || py >= by + 1 - HAIR) continue;
+    if (vz) { a = (bz + HAIR - pz) / vz; b = (bz + 1 - HAIR - pz) / vz; if (a > b) { const t = a; a = b; b = t; } if (a > lo) lo = a; if (b < hi) hi = b; } else if (pz <= bz + HAIR || pz >= bz + 1 - HAIR) continue;
+    if (lo >= hi) continue;
+    const c = HINT[h];
+    if (h) { HINT[h] = HINT[0]; HX[h] = HX[0]; HY[h] = HY[0]; HZ[h] = HZ[0]; HINT[0] = c; HX[0] = bx; HY[0] = by; HZ[0] = bz; }
+    return c;
+  }
+  return -1;
+}
+// The first cube on the line, as lineFrom() finds it, or a hint it runs through.
+function blocker(st, i, px, py, pz, vx, vy, vz) {
+  if (hints) { const b = hinted(px, py, pz, vx, vy, vz); if (b >= 0) return b; }
+  return lineFrom(st, i, px, py, pz, vx, vy, vz);
+}
 function openFaces(st, i) {
   const { sx, sy, sz, cells, out } = st;
   const x = i % sx, y = Math.floor(i / sx) % sy, z = Math.floor(i / (sx * sy));
@@ -509,6 +632,7 @@ function faceView(st, i) {
     else for (let q = 0; q < k && still; q++) { const b = st.fBlock[base + q]; if (b >= 0 && !st.cells[b]) still = false; }
     if (still) return false;
   }
+  setHints(st, i, st.fBlock, base, kept(st.fN[u]));
   st.fKey[u] = key; st.fRev[u] = st.rev;
   let more = null;
   const C = camPos(st), { sx, sy } = st;
@@ -526,7 +650,7 @@ function faceView(st, i) {
       const a = FACE_POINTS[q][0], b2 = FACE_POINTS[q][1];
       const px = fx + (ax === 1 ? b2 : ax === 2 ? a : 0), py = fy + (ax === 2 ? b2 : ax === 0 ? a : 0), pz = fz + (ax === 0 ? b2 : ax === 1 ? a : 0);
       const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
-      const b = lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L);
+      const b = blocker(st, i, px, py, pz, wx / L, wy / L, wz / L);
       if (b === -1) { if (++clear >= need) { st.fN[u] = 255; return true; } continue; }
       if (more) { if (!more.includes(b)) more.push(b); continue; }
       let w = 0; // each blocking cube kept once
@@ -586,6 +710,7 @@ function showsAt(st, i, open, C, keep) {
     if (facing[f] > SHOW_FACING) most += facing[f];
   }
   let share = 0, k = 0, more = null;
+  if (most >= SHOW_MIN - 1e-9) setHints(st, i, st.sBlock, st.sBlock ? st.slotOf[i] * F_KEEP : -1, st.sBlock ? kept(st.sN[st.slotOf[i]]) : 0);
   for (let f = 0; f < 6 && most >= SHOW_MIN - 1e-9; f++) {
     if (!(open & (1 << f)) || facing[f] <= SHOW_FACING) continue;
     const n = FACE_N[f];
@@ -596,7 +721,7 @@ function showsAt(st, i, open, C, keep) {
       const a = (Math.floor(p / SHOW_GRID) + 0.5) / SHOW_GRID - 0.5, b2 = ((p % SHOW_GRID) + 0.5) / SHOW_GRID - 0.5;
       const px = fx + (ax === 1 ? b2 : ax === 2 ? a : 0), py = fy + (ax === 2 ? b2 : ax === 0 ? a : 0), pz = fz + (ax === 0 ? b2 : ax === 1 ? a : 0);
       const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
-      const b = lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L);
+      const b = blocker(st, i, px, py, pz, wx / L, wy / L, wz / L);
       if (b === -1) { clear++; continue; }
       most -= facing[f] / G;
       if (!keep) continue;
@@ -777,7 +902,13 @@ function aimList(st, c) {
   if (!L || L.view !== view || L.gen !== st.aimGen) {
     const set = st.exposed[c], n = set.size, idx = new Array(n), d = new Float64Array(n), cs = new Int32Array(n);
     let k = 0;
-    for (const i of set) { cs[k] = i; d[k] = aimDistance(st, i, frame); idx[k] = k; k++; }
+    // From the last view's order, which the next view's is close to (the sort is quick on it), and
+    // the same order whatever it starts from.
+    if (L && L.gen === st.aimGen) {
+      for (let q = L.head; q < L.cells.length && k < n; q++) { const i = L.cells[q]; if (set.has(i)) { cs[k] = i; d[k] = aimDistance(st, i, frame); idx[k] = k; k++; } }
+      for (const i of L.fresh) if (k < n && set.has(i)) { cs[k] = i; d[k] = aimDistance(st, i, frame); idx[k] = k; k++; }
+    }
+    if (k !== n) { k = 0; for (const i of set) { cs[k] = i; d[k] = aimDistance(st, i, frame); idx[k] = k; k++; } }
     idx.sort((a, b) => d[a] - d[b] || cs[a] - cs[b]);
     L = st.aimLists[c] = { view, gen: st.aimGen, cells: idx.map(q => cs[q]), dist: idx.map(q => d[q]), head: 0, fresh: [] };
     return L;
@@ -884,11 +1015,12 @@ function faceShows(st, i, f, C, need) {
   if (n[0] * ox + n[1] * oy + n[2] * oz <= FACE_FACING * Math.hypot(ox, oy, oz)) return false;
   const ax = n[0] ? 0 : n[1] ? 1 : 2;
   let clear = 0;
+  setHints(st, i, st.fBlock, st.fBlock ? st.slotOf[i] * F_KEEP : -1, st.fBlock ? kept(st.fN[st.slotOf[i]]) : 0);
   for (let q = 0; q < FACE_POINTS.length; q++) {
     const a = FACE_POINTS[q][0], b2 = FACE_POINTS[q][1];
     const px = fx + (ax === 1 ? b2 : ax === 2 ? a : 0), py = fy + (ax === 2 ? b2 : ax === 0 ? a : 0), pz = fz + (ax === 0 ? b2 : ax === 1 ? a : 0);
     const wx = C[0] - px, wy = C[1] - py, wz = C[2] - pz, L = Math.hypot(wx, wy, wz);
-    if (lineFrom(st, i, px, py, pz, wx / L, wy / L, wz / L) === -1 && ++clear >= need) return true;
+    if (blocker(st, i, px, py, pz, wx / L, wy / L, wz / L) === -1 && ++clear >= need) return true;
   }
   return false;
 }
@@ -920,14 +1052,15 @@ function* heights(st, by) {
 // The nearest view, [turn, height], from which an open face of a cube the crew wait for shows
 // with `need` of its points in clear sight, or, for `need` 0, from which the cube shows SHOW_MIN of
 // itself (shows()); null when none does. Every other height is tried, nearest first, and at each
-// every other step of the turn, nearest first, either way round, for SWING_CUBES of each colour's
-// cubes.
+// the middle of a step of the turn (viewStep()) every SWING_STEP x VIEW_STEP of the turn (every
+// other step on a sculpture of 64 steps a turn, every fourth on one of 128, so a finer step costs
+// the search no more), nearest first, either way round, for SWING_CUBES of each colour's cubes.
 function viewShowing(st, need) {
   const faces = waitedFaces(st, SWING_CUBES);
-  const here = Math.floor(st.yaw / VIEW_STEP), n = YAW_STEPS / VIEW_STEP;
+  const vs = viewStep(st), here = Math.floor(st.yaw / vs), n = YAW_STEPS / vs, by = (SWING_STEP * VIEW_STEP) / vs;
   for (const u of faces.length ? heights(st, SWING_STEP) : []) {
-    for (let k = 0; k < n / SWING_STEP; k++) {
-      const y = (((here + (k % 2 ? (k + 1) / 2 : -k / 2) * SWING_STEP) % n + n) % n) * VIEW_STEP + VIEW_STEP / 2;
+    for (let k = 0; k < n / by; k++) {
+      const y = (((here + (k % 2 ? (k + 1) / 2 : -k / 2) * by) % n + n) % n) * vs + vs / 2;
       const C = camAt(st, y, u);
       for (let q = 0; q < faces.length; q += 2) if (need ? faceShows(st, faces[q], faces[q + 1], C, need) : faces[q] !== faces[q - 2] && showsAt(st, faces[q], openFaces(st, faces[q]), C, false)) return [y, u];
     }
@@ -941,25 +1074,61 @@ function viewShowing(st, need) {
 // (st.hold), so the cube still shows when the shot lands. A search that found nothing finds
 // nothing again while the board and the crew waiting stay the same, so that answer is kept.
 function swing(st) {
-  for (const s of st.slots) if (s && s.count > 0 && !(s.land > 0) && target(st, s.color) >= 0) return;
-  const miss = `${st.rev} ${st.slots.map(s => (s && s.count > 0 && !(s.land > 0) ? s.color : -1)).join()}`;
-  if (st.swingMiss === miss) return;
+  const v = swingView(st);
+  if (!v) return;
+  if (v === MISS) { st.swingMiss = swingKey(st); return; }
+  st.yaw = v[0]; st.pitch = v[1]; st.seekH = v[1]; st.hold = FLIGHT;
+  if (v[2]) st.sliver = true;
+}
+// Where swing() would take the camera now, [turn, height, sliver], changing nothing on the board:
+// null when nobody waits (someone can fire) or the search is known to find nothing, MISS when the
+// search finds nothing.
+const MISS = [];
+const swingKey = st => `${st.rev} ${st.slots.map(s => (s && s.count > 0 && !(s.land > 0) ? s.color : -1)).join()}`;
+function swingView(st) {
+  for (const s of st.slots) if (s && s.count > 0 && !(s.land > 0) && target(st, s.color) >= 0) return null;
+  if (st.swingMiss === swingKey(st)) return null;
   for (const need of [FACE_NEED, 0, 1]) {
     const v = viewShowing(st, need);
-    if (!v) continue;
-    st.yaw = v[0]; st.pitch = v[1]; st.seekH = v[1]; st.hold = FLIGHT;
-    if (need === 1) st.sliver = true;
-    return;
+    if (v) return [v[0], v[1], need === 1];
   }
-  st.swingMiss = miss;
+  return MISS;
+}
+// The view the camera swings to in the next tick (step()), [turn, height], or null when it does not
+// swing then. It changes nothing on the board but a search that found nothing, kept as swing()
+// keeps it (the next tick's swing() would search the same views and keep the same), so the screen
+// can glide there first and the tick runs once the cube the crew will shoot at shows (js/view.js,
+// js/main.js; 8nov).
+export function swingNext(st) {
+  if (st.hold > 0 || !st.spin || st.quiet < SEEK) return null;
+  const yaw = st.yaw;
+  st.yaw = turned(yaw, st.spin); // step() turns the sculpture before it looks
+  try {
+    const v = swingView(st);
+    if (v === MISS) st.swingMiss = swingKey(st); // so the tick that follows does not search again
+    return v && v !== MISS ? [v[0], v[1]] : null;
+  } finally { st.yaw = yaw; }
 }
 
 // One tick: the sculpture turns by st.spin, the shots due now land (in the order they left), crew
 // still landing on a pad come one tick closer, then every pad that can fire sends its shots (one,
 // or st.volley on a big sculpture, each at the cube the targeting rule picks after the one before),
-// pad by pad from the left. Returns what happened, for the screen.
+// pad by pad from the left, unless the player turns or tilts the sculpture fast (WHIRL). Returns
+// what happened, for the screen.
 export function step(st) {
   st.tick++;
+  const by = turned(st.yaw, -st.looked), turn = Math.min(by, YAW_STEPS - by), tilt = Math.abs(st.pitch - st.tilted);
+  if (!st.spin && (turn || tilt)) { // the hand moved: this tick reads its speed afresh
+    const n = st.tick - st.turnedAt, w = Math.min(n, 3), m = st.tick - st.tiltedAt;
+    // Once held, a tilt holds on while the height moves at least a step every two ticks: a tick that
+    // moves it, by that measure; one that does not, when the tick before moved it.
+    const on = st.calm >= st.turnedAt && (tilt ? 2 * tilt >= m : m === 1);
+    const fast = turn > WHIRL * w || 3 * tilt > 2 * m || on;
+    st.calm = fast ? st.tick + (turn > WHIRL * (w + 1) || tilt > 0 ? 1 : 0) : -1;
+  }
+  if (st.spin || turn || tilt) st.turnedAt = st.tick;
+  if (st.spin || tilt) st.tiltedAt = st.tick;
+  const whirl = !st.spin && st.tick <= st.calm;
   if (st.hold > 0) st.hold--; // the view holds still while a shot the camera swung for flies (swing())
   else {
     st.yaw = turned(st.yaw, st.spin);
@@ -977,7 +1146,7 @@ export function step(st) {
   }
   for (const s of st.slots) if (s && s.land > 0) s.land--;
   const shots = [];
-  for (let i = 0; i < st.slots.length; i++) {
+  for (let i = 0; i < st.slots.length && !whirl; i++) {
     for (let v = 0; v < st.volley; v++) {
       const shot = launch(st, i);
       if (!shot) break;
@@ -986,12 +1155,13 @@ export function step(st) {
   }
   // How long crew on the pads have waited with nothing of theirs in view (target()).
   if (shots.length || landed.length) st.quiet = 0;
-  else if (st.slots.some(s => s && s.count > 0 && !(s.land > 0) && st.exposed[s.color].size)) st.quiet++;
+  else if (st.slots.some(s => s && s.count > 0 && !(s.land > 0) && st.exposed[s.color].size)) { if (!whirl) st.quiet++; } // held for the player's turn, they are not waiting
   else { st.quiet = 0; st.seekH = -2; }
   // A sliver does for the one shot the camera swung for; the height it swung to stays while shots
   // keep flying, until LINGER quiet ticks (or nobody waiting) send it home.
   if (!st.quiet) st.sliver = false;
   if (st.quiet === LINGER) st.seekH = -2;
+  st.looked = st.yaw; st.tilted = st.pitch;
   return { landed, shots };
 }
 
@@ -1026,7 +1196,7 @@ export function tickGame(st) {
 // How fast the next tick runs, 1 or FAST, with `down` true while a finger (or a mouse button) is
 // down. The game (js/main.js tick()) and the timed test players (tools/players.mjs) both ask this
 // before every tick. Normal speed while a finger is down, and while any crew member is still
-// landing, so its flight up to the pad (120 ms) always ends before its first shot; otherwise FAST
+// landing, so its hop up to the pad (100 ms) always ends before its first shot; otherwise FAST
 // while there is nothing to send (every pad taken, or every line empty); otherwise normal speed,
 // however long the player takes to choose.
 export function pace(st, down = false) {
@@ -1035,8 +1205,9 @@ export function pace(st, down = false) {
 }
 
 // Nothing would change in a tick but the clock: no shot in the air, nobody landing, nothing that
-// can fire.
-const idle = st => !st.flying.length && st.slots.every(s => !s || (!(s.land > 0) && !(s.count > 0 && st.exposed[s.color].size)));
+// can fire, no view the player just set for the next tick to measure (WHIRL), and no height a swing
+// went to, which the next tick can still step the camera toward before it lets go of it (step()).
+const idle = st => st.seekH < 0 && st.yaw === st.looked && st.pitch === st.tilted && !st.flying.length && st.slots.every(s => !s || (!(s.land > 0) && !(s.count > 0 && st.exposed[s.color].size)));
 
 // Runs the game's ticks until st.tick is `tick` (a quiet board skips straight there, the
 // sculpture turning as it would).
@@ -1047,7 +1218,8 @@ export function advance(st, tick) {
       st.yaw = turned(st.yaw, st.spin * dt);
       const steps = (Math.floor(tick / SEEK_STEP) - Math.floor(st.tick / SEEK_STEP)) * SEEK_JUMP; // as step() does
       if (st.spin) st.pitch += Math.sign(st.home - st.pitch) * Math.min(steps, Math.abs(st.home - st.pitch));
-      st.quiet = 0; st.seekH = -2; st.sliver = false;
+      st.quiet = 0; st.seekH = -2; st.sliver = false; st.looked = st.yaw; st.tilted = st.pitch;
+      if (st.spin) st.turnedAt = st.tiltedAt = tick;
       st.tick = tick;
       break;
     }
@@ -1151,7 +1323,7 @@ export class Attempt {
 
   // Sends the front of line `col` the way deploy() does; null when it cannot go.
   send(col, land = 0) {
-    const copy = cloneBoard(this.board, false);
+    const copy = cloneBoard(this.board, true); // the undo's copy, lean: warm() when it comes back
     const d = deploy(this.board, col, land);
     if (!d) return null;
     this.before.push(copy);
@@ -1165,7 +1337,7 @@ export class Attempt {
   // it cannot be used.
   power(arg = -1) {
     if (!canPower(this.board, arg)) return null;
-    const copy = cloneBoard(this.board, false);
+    const copy = cloneBoard(this.board, true); // lean, as send() keeps it
     const r = usePower(this.board, arg);
     this.before.push(copy);
     this.sends.push([-1, copy.tick, arg]);
@@ -1177,7 +1349,8 @@ export class Attempt {
   // The player turns or tilts the sculpture, holds it or lets it go (spin), or aims with a finger
   // (`at`, setAim(); null when no finger is down): the board takes the new view now, and it is kept
   // for a replay. A change at the same tick as the last one, with no send between them, replaces
-  // it. False when nothing changed or it is no view.
+  // it, but a turn never replaces a hold: held, the board forgot the height a swing went to
+  // (setView), and a replay must forget it too. False when nothing changed or it is no view.
   view(yaw, pitch, spin, at = null) {
     const b = this.board;
     if (b.yaw === yaw && b.pitch === pitch && b.spin === spin && sameAim(b.aimAt, at)) return false;
@@ -1186,7 +1359,7 @@ export class Attempt {
     if (!setView(b, yaw, pitch, spin)) { setAim(b, was); return false; }
     const e = at ? [b.tick, yaw, pitch, spin, at[0], at[1]] : [b.tick, yaw, pitch, spin];
     const last = this.views[this.views.length - 1];
-    if (last && last[0] === b.tick && this.views.length > (this.marks[this.marks.length - 1] || 0)) this.views[this.views.length - 1] = e;
+    if (last && last[0] === b.tick && this.views.length > (this.marks[this.marks.length - 1] || 0) && (last[3] > 0 || spin === 0)) this.views[this.views.length - 1] = e;
     else if (this.views.length < MAX_VIEWS) this.views.push(e);
     return true;
   }
@@ -1195,7 +1368,7 @@ export class Attempt {
   // The view goes back with it; the game sets the view the player has now again (view()).
   undo() {
     if (!this.before.length) return false;
-    this.board = this.before.pop();
+    this.board = warm(this.before.pop());
     this.sends.pop();
     this.checks.pop();
     this.views.length = this.marks.pop();
