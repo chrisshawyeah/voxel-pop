@@ -14,7 +14,7 @@ import * as R from '../js/logic.js';
 import * as V from '../js/view.js';
 import { pixels, facePixels } from '../tools/sight.mjs';
 
-const GAP = 1 / 30, LAND = 5, FRAME = 1 / 60;
+const GAP = 1 / R.TICK_RATE, LAND = 5, FRAME = 1 / 60;
 const ASPECT = 0.66, W = 390, H = 590; // a phone held upright (js/logic.js camPos), drawn at its own size
 
 // Where the screen's camera stands, in the rules' grid, for the view drawn (js/render.js frame():
@@ -57,7 +57,7 @@ function play(n, seed, seconds, every) {
       const speed = R.pace(st, down > 0);
       const need = (GAP - clock) / speed;
       if (left < need) { clock += left * speed; break; }
-      V.beforeTick(look, att, null);
+      V.beforeTick(look, att, null, (FRAME - left + need) / FRAME, FRAME * speed); // the hand as it was at the tick's moment in the frame
       if (V.swingFirst(look, st)) { clock = GAP; break; } // the screen glides to the swing first
       left -= need; clock = 0;
       const was = V.viewOf(st);
@@ -170,8 +170,9 @@ const crew = (id, color, count) => ({ id, color, count, hidden: false, home: 0 }
 // dragging `move` pixels a frame ([sideways, up or down], after V.grab): the player's own motion,
 // then the ticks the frame holds at the pace R.pace() says, the board taking the view before each,
 // then the screen. For each tick, how far the player turned the board's view since the tick before
-// (in steps, either way round), how many shots left, the pace, and how fast the hand turned and
-// tilted the view in that frame, in turning steps and height steps a tick at that pace.
+// (in steps, either way round) and how many height steps it moved, how many shots left, the pace, and
+// how fast the hand turned and tilted the view in that frame, in turning steps and height steps a tick
+// at that pace.
 function frames(att, look, n, clock = { t: 0 }, dt = FRAME, move = null) {
   const ticks = [];
   for (let f = 0; f < n; f++) {
@@ -183,15 +184,15 @@ function frames(att, look, n, clock = { t: 0 }, dt = FRAME, move = null) {
       const st = att.board, speed = R.pace(st, !!move);
       const need = (GAP - clock.t) / speed;
       if (left < need) { clock.t += left * speed; break; }
-      const was = st.yaw;
-      V.beforeTick(look, att, null);
+      const was = st.yaw, wasP = st.pitch;
+      V.beforeTick(look, att, null, (dt - left + need) / dt, dt * speed);
       if (V.swingFirst(look, st)) { clock.t = GAP; break; }
       left -= need; clock.t = 0;
       const by = R.turned(st.yaw, -was), view = V.viewOf(st);
       const r = R.tickGame(st);
       V.afterTick(look, view, st);
       ticks.push({
-        turn: Math.min(by, R.YAW_STEPS - by), shots: r.shots.length, speed, hand: look.hand, tick: st.tick, f,
+        turn: Math.min(by, R.YAW_STEPS - by), lift: Math.abs(st.pitch - wasP), shots: r.shots.length, speed, hand: look.hand, tick: st.tick, f,
         rate: (yawRate * R.YAW_STEPS * GAP) / (2 * Math.PI * speed), tilt: (pitchRate * (R.PITCH_STEPS - 1) * GAP) / ((R.PITCH_MAX - R.PITCH_MIN) * speed),
       });
     }
@@ -258,11 +259,13 @@ test('a saved attempt plays back to the same cubes across a moment the crew held
   assert.equal(R.tickGame(att.board).shots.length, 1, 'held still, red fires on the next');
   for (let k = 0; k < 10; k++) R.tickGame(att.board);
   const held = [];
-  for (const by of [60, 52, 45, 38, 31, 26, 21, 17, 14, 11, 9, 8, 0, 0]) {
+  // The flick's turns a tick at 45 ticks a second: the same speeds as 60, 52, 45 ... 8 steps a tick
+  // were at 30 (2dec).
+  for (const by of [40, 35, 30, 25, 21, 17, 14, 11, 9, 7, 6, 5, 0, 0]) {
     const y = att.board.yaw;
     att.view(R.turned(y, 1000), p, 0);
     att.view(R.turned(y, by), p, 0);
-    if (by === 38) assert.ok(att.send(1), 'green is sent');
+    if (by === 25) assert.ok(att.send(1), 'green is sent');
     held.push([by, R.tickGame(att.board).shots.length]);
   }
   assert.deepEqual(held.filter(([by]) => by > R.WHIRL).map(([, n]) => n), [0, 0, 0, 0, 0, 0, 0], 'no shot leaves while it spins fast');
@@ -307,11 +310,13 @@ test('a saved attempt plays back to the same cubes when the player takes the scu
 });
 
 test('the crew hold their shots by how fast the hand turns the sculpture, however the ticks fall in frames: at 4x, in slow frames, and in a slow drag (8nov)', () => {
-  // A flick at its top speed with every pad taken runs at 4x, two ticks a frame, the board seeing the
-  // hand once a frame: the flick turns it about 13 steps a tick, under WHIRL, so after the frame that
-  // takes it from turning on its own, both ticks of every frame fire alike.
+  // A flick at its top speed with every pad taken runs at 4x, three ticks a frame, each taking the hand
+  // as it was at its moment in the frame: the flick turns it about 9 steps a tick, under WHIRL, so
+  // after the frame that takes it from turning on its own, every tick of every frame fires alike. (A
+  // block of eleven: at 45 ticks a second the two crew fire half again as many shots in these frames,
+  // more than a block of seven shows cubes for.)
   {
-    const att = new R.Attempt(block(7)), st = att.board, look = V.newLook();
+    const att = new R.Attempt(block(11)), st = att.board, look = V.newLook();
     st.slots = [crew(0, 0, 300), crew(2, 0, 300)];
     st.columns = [[crew(1, 0, 1)]];
     V.settleOn(look, st);
@@ -320,11 +325,12 @@ test('the crew hold their shots by how fast the hand turns the sculpture, howeve
     V.letGo(look, V.FLING, 0);
     const ticks = frames(att, look, 40);
     assert.ok(ticks.every(t => t.speed === R.FAST && t.rate < R.WHIRL), 'at 4x the flick turns it under WHIRL steps a tick');
-    assert.deepEqual(ticks.filter(t => t.f > 0 && !t.shots).map(t => `tick ${t.tick} (frame ${t.f}), turned ${t.turn}`), [], 'both ticks of every frame fire');
+    assert.deepEqual(ticks.filter(t => t.f > 0 && !t.shots).map(t => `tick ${t.tick} (frame ${t.f}), turned ${t.turn}`), [], 'every tick of every frame fires');
   }
-  // At 1x in frames of 45 ms, one or two ticks a frame: no shot leaves while the flick turns it more
+  // At 1x in frames of 45 ms, two or three ticks a frame: no shot leaves while the flick turns it more
   // than half again WHIRL steps a tick, and none waits once it turns less than WHIRL / 1.5 (the board
-  // sees the hand once a frame, so near WHIRL a frame's ticks can go either way).
+  // takes the view only once the hand is YAW_FOLLOW steps on, so near WHIRL a frame's ticks can go
+  // either way).
   {
     const att = new R.Attempt(block(7)), st = att.board, look = V.newLook(), clock = { t: 0 };
     st.slots = [crew(0, 0, 300), null];
@@ -339,7 +345,7 @@ test('the crew hold their shots by how fast the hand turns the sculpture, howeve
     assert.deepEqual(ticks.filter(t => t.shots && t.rate > 1.5 * R.WHIRL).map(name), [], 'no shot leaves while it spins fast');
     assert.deepEqual(ticks.filter(t => !t.shots && t.rate < R.WHIRL / 1.5).map(name), [], 'once it slows, a shot every tick');
   }
-  // A finger held still, then dragging 60 pixels a second (about 14 steps a tick), started on a tick's
+  // A finger held still, then dragging 60 pixels a second (about 10 steps a tick), started on a tick's
   // frame or the frame before: the board takes the view only once the hand is YAW_FOLLOW steps away
   // (js/view.js beforeTick), and the drag fires every tick all the same.
   for (const still of [20, 21]) {
@@ -357,9 +363,10 @@ test('the crew hold their shots by how fast the hand turns the sculpture, howeve
 
 test('a fast tilt by hand holds the shots as a fast turn does, and a slow tilt fires every tick', () => {
   // From the lowest view the player holds the sculpture still a moment, then drags up: 12 pixels a
-  // frame tilts it about six steps of height a tick, 1 pixel a frame one step in every two ticks. The
-  // first tick after the still moment sees one jump of the height, which it cannot tell from a slow
-  // tilt (WHIRL in js/logic.js); every tick after it holds.
+  // frame tilts it about four steps of height a tick, 1 pixel a frame one step in every three (at 45
+  // ticks a second; the hold's tilt is two steps in three ticks, as a step a tick was at 30). The
+  // first tick after the still moment may see too little of the move to tell it from a slow tilt
+  // (WHIRL in js/logic.js); every tick after it holds.
   for (const [px, fast] of [[12, true], [1, false]]) {
     const att = new R.Attempt(block(7)), st = att.board, look = V.newLook(), clock = { t: 0 };
     st.slots = [crew(0, 0, 3000), null];
@@ -369,16 +376,19 @@ test('a fast tilt by hand holds the shots as a fast turn does, and a slow tilt f
     V.drag(look, 0, -1000);
     frames(att, look, 20, clock, FRAME, [0, 0]);
     const ticks = frames(att, look, 16, clock, FRAME, [0, px]);
-    assert.ok(ticks.every(t => (fast ? t.tilt > 2 : t.tilt < 1)), `tilting ${ticks.map(t => t.tilt.toFixed(1)).join(', ')} steps a tick`);
+    assert.ok(ticks.every(t => (fast ? t.tilt > 4 / 3 : t.tilt < 2 / 3)), `tilting ${ticks.map(t => t.tilt.toFixed(1)).join(', ')} steps a tick`);
     const fired = ticks.slice(1).map(t => t.shots > 0);
     assert.deepEqual(fired, fired.map(() => !fast), fast ? 'a fast tilt holds every tick' : 'a slow tilt fires every tick');
   }
 });
 
-test('a steady tilt between one and two steps of height a tick holds every tick after the first, though the height moves one step in some ticks and two in others', () => {
-  // As above, dragging up 3 and 4 pixels a frame, about 1.4 and 1.9 steps of height a tick. The
-  // height moves in whole steps, so the board sees it move one step in some ticks and two in others
-  // (8nov). Once the finger stops, the crew fire again.
+test('a steady tilt between one and two times the hold\'s speed holds every tick after the first that moves the height, though the height moves in some ticks and not in others', () => {
+  // As above, dragging up 3 and 4 pixels a frame, about 0.9 and 1.2 steps of height a tick (1.4 and
+  // 1.9 at 30 ticks a second, 2dec), one and a half and two times the hold's two steps in three ticks.
+  // The height moves in whole steps, so the board sees it move in some ticks and not in others (8nov).
+  // Once the finger stops, the crew fire again. Each tick takes the hand as it was at its moment, so a
+  // tick at the very start of a frame sees the frame before: the first tick that sees the height move
+  // may not tell yet, and the first that sees it still may hold on.
   for (const px of [3, 4]) {
     const att = new R.Attempt(block(7)), st = att.board, look = V.newLook(), clock = { t: 0 };
     st.slots = [crew(0, 0, 3000), null];
@@ -388,10 +398,14 @@ test('a steady tilt between one and two steps of height a tick holds every tick 
     V.drag(look, 0, -1000);
     frames(att, look, 20, clock, FRAME, [0, 0]);
     const ticks = frames(att, look, 16, clock, FRAME, [0, px]);
-    assert.ok(ticks.every(t => t.tilt > 1 && t.tilt < 2), `tilting ${ticks.map(t => t.tilt.toFixed(1)).join(', ')} steps a tick`);
-    assert.deepEqual(ticks.slice(1).filter(t => t.shots).map(t => `tick ${t.tick}`), [], `${px} pixels a frame holds every tick after the first`);
+    assert.ok(ticks.every(t => t.tilt > 2 / 3 && t.tilt < 4 / 3), `tilting ${ticks.map(t => t.tilt.toFixed(1)).join(', ')} steps a tick`);
+    const moved = ticks.findIndex(t => t.lift);
+    assert.ok(moved >= 0 && moved <= 1, `the height moves from the first tick that sees the drag (tick ${moved + 1})`);
+    assert.deepEqual(ticks.slice(moved + 1).filter(t => t.shots).map(t => `tick ${t.tick}`), [], `${px} pixels a frame holds every tick after the first that moves the height`);
     const still = frames(att, look, 10, clock, FRAME, [0, 0]);
-    assert.deepEqual(still.slice(1).filter(t => !t.shots).map(t => `tick ${t.tick}`), [], 'held still again, the crew fire every tick after the first');
+    const stopped = still.findIndex(t => !t.lift);
+    assert.ok(stopped >= 0 && stopped <= 1, `the height stands still from the first tick that sees the finger stop (tick ${stopped + 1})`);
+    assert.deepEqual(still.slice(stopped + 1).filter(t => !t.shots).map(t => `tick ${t.tick}`), [], 'held still again, the crew fire every tick after the first that sees the height still');
   }
 });
 

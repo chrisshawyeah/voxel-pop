@@ -19,21 +19,26 @@
 // Time runs in ticks. In one tick the sculpture turns by st.spin, then every pad that can fire
 // sends one shot. A shot picks its cube when it leaves (that cube is then taken: no second shot
 // aims at it) and the cube is removed, opening the cubes behind it, only when the shot lands,
-// FLIGHT ticks later. The game runs one tick every 1/30 s, or FAST times as often while there is
+// FLIGHT ticks later. The game runs TICK_RATE ticks a second, or FAST times as many while there is
 // nothing to send (pace() below); the test players run the same ticks back to back, so a player
 // who waits for the pads to stop sees exactly the board the checks saw, and the timed ones keep
 // the game's clock (pace()) to play each winning line with the sends overlapping in time
 // (tools/players.mjs).
 
 export const START_SLOTS = 5; // launch pads, unless the level says otherwise (pads: in levels.js)
-export const FLIGHT = 9;      // ticks from a shot leaving its pad to landing (9 x 1/30 s = 0.3 s)
+// Ticks a second at normal speed: 45 since 2dec ("make normal speed 1.5x"), 30 before. Everything
+// the rules count in ticks (the sculpture's own turn, a shot's flight, a landing, the camera's swing
+// and how long crew wait) runs half again as fast as it did; how fast the hand turns the sculpture
+// is read in radians a second as before (WHIRL below).
+export const TICK_RATE = 45;
+export const FLIGHT = 9;      // ticks from a shot leaving its pad to landing (9 x 1/45 s = 0.2 s)
 export const FAST = 4;        // how much faster the ticks run while there is nothing to send (pace)
 // Which version of these rules a saved attempt was played under (js/main.js keeps it with the
 // save). Add one whenever a change here makes the same sends end on a different board, so a level
 // left half-played under the old rules starts again instead of coming back wrong.
-export const RULES = 13;
+export const RULES = 14;
 // The view (see the top of this file). A turn of the sculpture is YAW_STEPS steps; on its own it
-// turns TURN steps a tick (about 0.41 radians a second, a turn in 15 seconds at normal speed). The
+// turns TURN steps a tick (about 0.62 radians a second, a turn in 10 seconds at normal speed). The
 // camera looks from PITCH_MIN to PITCH_MAX radians above level in PITCH_STEPS steps: from well
 // below the sculpture, looking up at its underside, to almost straight down, so with the turn the
 // player can look at it from every direction.
@@ -44,34 +49,42 @@ export const PITCH_MIN = -1.35;
 export const PITCH_MAX = 1.5;
 export const START_YAW = 391;   // about 0.6 radians: a level starts turned a little, so it reads as 3D
 export const MAX_SPIN = 64;     // the most a saved view may turn a tick
-// While the player turns the sculpture faster than WHIRL steps a tick, twice its own turn, or tilts it
-// more than a step of height a tick (1.7 degrees, about as fast), the crew hold their shots, and they
-// fire again once it slows (step()). A shot flies FLIGHT ticks, and a cube that showed as it left
-// could be turned out of sight by the time it lands (8nov: shots that left during a swipe landed with
-// the screen turned more than 100 degrees). A flick lets go at up to FLING in js/view.js, 2.4 radians
-// a second, which at 30 ticks a second is 52 steps a tick, nearly six times TURN; it slows to under
-// WHIRL in 0.3 s, and a shot that leaves after that lands with the screen turned at most about 8
-// degrees, near the 7 of the sculpture's own turn in a flight. At 4x (pace()) the ticks come four
-// times as often, so a flick turns it at most 13 steps a tick and the crew fire, each shot landing
-// with the screen turned at most about 10 degrees. The board sees the hand once a frame, however many
-// ticks the frame runs (two at 4x in frames of 1/60 s, up to six in frames of 0.05 s, the longest
-// js/main.js runs, and at times two at 1x when frames are slow), and takes a turn only once it is
-// YAW_FOLLOW steps on (js/view.js), so a turn counts over the ticks since the view last moved, at most
-// two (a finger runs the ticks at 1x, and a swipe that starts after the player held it still holds
-// from its first tick), and a turn still fast over one more tick holds that tick too, unless the hand
-// moves again by then. A tilt counts over all of those ticks. The height moves in whole steps, so a
-// steady tilt between one and two steps a tick moves it one step in some ticks and two in others:
-// once the crew hold, a tilt keeps them holding while the height moves a step a tick or more. So the
-// tick right after a fast turn stops holds. A tilt that starts after the player held it still fires
-// until a tick after its first moves the height two steps (at most its first two ticks at 1.5 steps a
-// tick, five at 1.2), and one that has held and slows to just under a step a tick holds on until a
-// tick moves the height less. In frames of two ticks at 1x (under 30 frames a second) a tilt under
-// about two steps a tick can fire on some of its ticks. At 4x in frames slower than 1/60 s, the first
-// tick or two of each frame can hold for the first 0.1 to 0.2 s of a flick: the board cannot tell
-// those ticks from a finger held still before a swipe. Its own turn, a swing for crew who wait, a
-// still sculpture and a drag slower than about 75 pixels a second sideways or 130 up or down fire as
-// before. A shot already in the air when the fast turn starts still lands.
-export const WHIRL = 2 * TURN;
+// While the player turns the sculpture faster than WHIRL steps a tick, or tilts it faster than a step
+// of height (1.7 degrees) every two ticks, the crew hold their shots, and they fire again once it
+// slows (step()). The hand moves in real time, so these are speeds of the hand, and when the ticks
+// went from 30 to 45 a second (2dec) they kept their speed in radians a second: WHIRL is 540 steps a
+// second, 0.83 radians (18 steps a tick at 30 ticks a second, 12 at 45). A shot flies FLIGHT ticks,
+// and a cube that showed as it left could be turned out of sight by the time it lands (8nov: shots
+// that left during a swipe landed with the screen turned more than 100 degrees). A flick lets go at
+// up to FLING in js/view.js, 2.4 radians a second, which at 45 ticks a second is 35 steps a tick,
+// nearly four times TURN; it slows to under WHIRL in 0.3 s, and a shot that leaves after that lands
+// with the screen turned at most about 7 degrees, as far as the sculpture's own turn takes it in a
+// flight. At 4x (pace()) the ticks come four times as often, so a flick turns it at most 9 steps a
+// tick and the crew fire, each shot landing with the screen turned at most about 7 degrees.
+// The screen shows the hand once a frame, and a frame runs the ticks that fall in it: three at 4x in
+// frames of 1/60 s, up to nine in frames of 0.05 s (the longest js/main.js runs), and at 1x one, but
+// none in one frame of 1/60 s in four, and two in frames slower than 1/45 s. So the board takes for
+// each tick the view the hand had at that tick's moment, between where the frame before showed it and
+// where this one does, and takes a turn only once it is YAW_FOLLOW steps on (js/view.js beforeTick):
+// a tick sees the hand's speed over one tick however the ticks fall in frames (a tick after a frame
+// with none would see two frames' turn, half again a tick's). A hand that moved so fast over the
+// frame that every tick holds anyway is taken where the screen shows it, so the board never trails
+// a fast swipe by a frame (HELD_TURN, HELD_TILT in js/view.js). A turn counts over the ticks since the
+// view last moved, at most three (1/15 s, as two were at 30 ticks a second: a finger runs the ticks
+// at 1x, and a swipe that starts after the player held it still can hold from its first tick), and a
+// turn still fast over one more tick holds that tick too, unless the hand moves again by then. So the
+// tick right after a fast turn stops holds. A tilt counts over all the ticks since the height last
+// moved, so a slow tilt in the middle of a turn holds nothing. The height moves in whole steps, so a
+// tilt of a step every two ticks to a step a tick moves it in some ticks and not in others: such a
+// tilt holds from the second of two ticks in a row that move the height, and once the crew hold, it
+// keeps them holding until two ticks in a row go by without a step. So a steady tilt slower than a
+// step every two ticks (0.68 radians a second, about 95 pixels a second up or down) always fires, one
+// faster than two steps in three ticks (0.9 radians a second, 130 pixels, as a step a tick was at 30
+// ticks a second) holds within three ticks, and one between holds once the height happens to move in
+// two ticks in a row. Its own turn, a swing for crew who wait, a still sculpture and a drag slower
+// than about 75 pixels a second sideways or 95 up or down fire as before. A shot already in the air
+// when the fast turn starts still lands.
+export const WHIRL = 12;
 export const yawRad = u => (u * 2 * Math.PI) / YAW_STEPS;
 export const pitchRad = u => PITCH_MIN + (u * (PITCH_MAX - PITCH_MIN)) / (PITCH_STEPS - 1);
 export const yawUnits = rad => ((Math.round((rad * YAW_STEPS) / (2 * Math.PI)) % YAW_STEPS) + YAW_STEPS) % YAW_STEPS;
@@ -94,7 +107,7 @@ export const LINGER = 30;
 // While it moves, the camera's height changes by SEEK_JUMP pitch steps every SEEK_STEP ticks (the
 // screen glides between them).
 const SEEK_STEP = 5, SEEK_JUMP = 2;
-// The latest tick a saved attempt may name (about 90 hours of play at 30 ticks a second). Ticks
+// The latest tick a saved attempt may name (about 60 hours of play at 45 ticks a second). Ticks
 // stay whole numbers far below this, so tick + FLIGHT is always exact and every replay ends.
 export const MAX_TICK = 1e7;
 export const MAX_UNDOS = 1e6;
@@ -179,9 +192,10 @@ export function makeBoard(model) {
     tick: 0, flying: [],
     yaw: START_YAW, pitch: START_PITCH, spin: TURN, home: START_PITCH,
     // The turn and height the last tick looked from, so the next can tell how far the player turned
-    // and tilted it since, the last tick the view moved (by hand or on its own), and the last tick on
-    // which the crew hold their shots for the hand's last move, -1 when that move was slow (WHIRL).
-    looked: START_YAW, tilted: START_PITCH, turnedAt: 0, calm: -1,
+    // and tilted it since, the last tick the view moved (by hand or on its own) and the last its
+    // height did, and the last tick on which the crew hold their shots for the hand's last move, -1
+    // when that move was slow (WHIRL).
+    looked: START_YAW, tilted: START_PITCH, turnedAt: 0, tiltedAt: 0, calm: -1,
     rev: 0, quiet: 0,
     // Where a finger aims the crew ([u, v] in aim points, setAim()), null with no finger down; aimGen
     // counts its changes, so what target() kept for the last aim is not used for the next.
@@ -908,11 +922,15 @@ export function step(st) {
   st.tick++;
   const by = turned(st.yaw, -st.looked), turn = Math.min(by, YAW_STEPS - by), tilt = Math.abs(st.pitch - st.tilted);
   if (!st.spin && (turn || tilt)) { // the hand moved: this tick reads its speed afresh
-    const n = st.tick - st.turnedAt, w = Math.min(n, 2);
-    const fast = turn > WHIRL * w || tilt > n || (tilt >= n && st.calm >= st.turnedAt); // once held, a tilt holds on at a step a tick or more
-    st.calm = fast ? st.tick + (turn > WHIRL * (w + 1) || tilt > n + 1 ? 1 : 0) : -1;
+    const n = st.tick - st.turnedAt, w = Math.min(n, 3), m = st.tick - st.tiltedAt;
+    // Once held, a tilt holds on while the height moves at least a step every two ticks: a tick that
+    // moves it, by that measure; one that does not, when the tick before moved it.
+    const on = st.calm >= st.turnedAt && (tilt ? 2 * tilt >= m : m === 1);
+    const fast = turn > WHIRL * w || 3 * tilt > 2 * m || on;
+    st.calm = fast ? st.tick + (turn > WHIRL * (w + 1) || tilt > 0 ? 1 : 0) : -1;
   }
   if (st.spin || turn || tilt) st.turnedAt = st.tick;
+  if (st.spin || tilt) st.tiltedAt = st.tick;
   const whirl = !st.spin && st.tick <= st.calm;
   if (st.hold > 0) st.hold--; // the view holds still while a shot the camera swung for flies (swing())
   else {
@@ -978,7 +996,7 @@ export function tickGame(st) {
 // How fast the next tick runs, 1 or FAST, with `down` true while a finger (or a mouse button) is
 // down. The game (js/main.js tick()) and the timed test players (tools/players.mjs) both ask this
 // before every tick. Normal speed while a finger is down, and while any crew member is still
-// landing, so its flight up to the pad (120 ms) always ends before its first shot; otherwise FAST
+// landing, so its hop up to the pad (100 ms) always ends before its first shot; otherwise FAST
 // while there is nothing to send (every pad taken, or every line empty); otherwise normal speed,
 // however long the player takes to choose.
 export function pace(st, down = false) {
@@ -1001,7 +1019,7 @@ export function advance(st, tick) {
       const steps = (Math.floor(tick / SEEK_STEP) - Math.floor(st.tick / SEEK_STEP)) * SEEK_JUMP; // as step() does
       if (st.spin) st.pitch += Math.sign(st.home - st.pitch) * Math.min(steps, Math.abs(st.home - st.pitch));
       st.quiet = 0; st.seekH = -2; st.sliver = false; st.looked = st.yaw; st.tilted = st.pitch;
-      if (st.spin) st.turnedAt = tick;
+      if (st.spin) st.turnedAt = st.tiltedAt = tick;
       st.tick = tick;
       break;
     }

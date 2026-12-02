@@ -73,6 +73,11 @@ until the first hold. Only time on screen counts toward the 2.5 seconds: not whi
 hidden (out of room, a win, a message over it, the page in the background). The browser
 remembers each once it has been seen (`crumble-crew.taught`).
 
+Normal speed is 45 ticks of the rules a second (`TICK_RATE` in `js/logic.js`), half again the 30
+it was until 2dec: the sculpture's own turn, the shots, the landings and the camera's swing all run
+that much faster. How fast a finger turns or tilts the sculpture before the crew hold their shots is
+a speed of the hand, so it stayed the same in radians a second (`WHIRL` in `js/logic.js`).
+
 The rules and the shots run four times as fast only while there is nothing to send (every pad
 taken, or every line empty); with a pad free and crew in a line they run at normal speed however
 long the player takes to choose. They drop back to normal the moment a finger goes down (and stay
@@ -182,7 +187,7 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | The sculptures, or add your own | `js/models.js`. Each one is a short function; the top of the file says how. |
 | The colours | `COLORS` at the top of `js/models.js`. No two colours in one sculpture should be easy to mix up, since crew are told apart by colour alone. |
 | The rules: what can be hit, what the camera sees, which cube a shot takes, when you are out of room | `js/logic.js` |
-| What a win, a clean clear, a loss and the ending do, shot speed | `js/main.js` (`FIRE_GAP`, `LAND`, `NEXT_AFTER`, `win()`, `ending()`, `jam()`, `tick()`); how long a shot flies is `FLIGHT` in `js/logic.js` |
+| What a win, a clean clear, a loss and the ending do, shot speed | `js/main.js` (`FIRE_GAP`, from `TICK_RATE` in `js/logic.js`, `LAND`, `NEXT_AFTER`, `win()`, `ending()`, `jam()`, `tick()`); how long a shot flies is `FLIGHT` in `js/logic.js` |
 | The 4x speed-up: when, and how fast | `pace()` and `FAST` in `js/logic.js` (the game and the timed test players both ask it before every tick) |
 | Undo, the undo count, and the attempt kept in storage | `Attempt` in `js/logic.js` (a copy of the board before each send; `save()` and `restore()`); `undo()`, `saveAttempt()`, `savedAttempt()` in `js/main.js`. Change `RULES` in `js/logic.js` when a rules change makes old saves wrong |
 | Ready and covered fronts, asleep crew, the forecast marks and words, press and hold, the progress bar | `showReach()`, `forecastFor()`, `frontEvents()`, `inspect()` and `progress()` in `js/main.js` (`HOLD_MS`; `marksShown()`: levels up to `TEACH_UNTIL` always, the rest until the first hold); the forecast itself, strands and all, is `forecast()` and `fates()` in `js/logic.js`; their look in `css/game.css` |

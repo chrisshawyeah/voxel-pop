@@ -2,7 +2,7 @@
 // The sound button in the top bar sets `on` for both the sounds and the buzz (js/main.js).
 
 // Ordinary pops are soft, low and nearly the same note, and however many shots land (the pads
-// fire about 30 shots a second each) at most one sounds every POP_GAP seconds. The bright rising
+// fire about 45 shots a second each) at most one sounds every POP_GAP seconds. The bright rising
 // notes are kept for a crew member finishing, a colour cleared and a level won.
 const POPS = [392, 440, 392, 415.3];
 const POP_GAP = 0.11; // about 9 pops a second at most
