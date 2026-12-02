@@ -78,7 +78,59 @@ export class Sound {
   allClear() {
     [523, 659, 784, 1046, 784, 1046, 1318, 1568, 2093].forEach((f, i) => this.tone(f, 0.26, { type: 'triangle', vol: 0.2, delay: i * 0.11 }));
   }
-  jam() { [392, 330, 262].forEach((f, i) => this.tone(f, 0.25, { type: 'triangle', vol: 0.18, delay: i * 0.14 })); }
+  jam() { [392, 330, 262].forEach((f, i) => this.tone(f, 0.25, { type: 'triangle', vol: 0.18, delay: i * 0.14 })); this.thud(0.02); }
+
+  // ---------- the cartoon moments (js/juice.js and js/main.js) ----------
+  // A crew member lands on its pad: a soft low bump, under the send's own note.
+  land() { this.tone(150, 0.09, { vol: 0.16, slide: 0.55, delay: 0.13 }); }
+  // Crew finishing close together: each step of the combo a little higher (two semitones), up to
+  // an octave and a bit, so a long run climbs and never squeaks.
+  combo(n) {
+    const f = 523 * 2 ** (Math.min(8, Math.max(2, n)) * 2 / 12 - 4 / 12);
+    this.tone(f, 0.08, { type: 'triangle', vol: 0.15 });
+    this.tone(f * 1.5, 0.14, { type: 'triangle', vol: 0.13, delay: 0.06 });
+  }
+  // The power-up used: a quick sparkle up and a swish.
+  power() {
+    [784, 988, 1175, 1568, 1976].forEach((f, i) => this.tone(f, 0.1, { vol: 0.09, delay: i * 0.035 }));
+    this.whoosh(0.28, 600, 3200, 0.12);
+  }
+  // A level starts: a swish as its card drops in, and a bright two-note ding as it lands.
+  start() {
+    this.whoosh(0.3, 300, 1800, 0.1);
+    this.tone(1046, 0.12, { type: 'triangle', vol: 0.12, delay: 0.22 });
+    this.tone(1568, 0.18, { type: 'triangle', vol: 0.1, delay: 0.3 });
+  }
+  // Half and three quarters of the sculpture gone: a small chime.
+  milestone() { this.tone(880, 0.1, { vol: 0.12 }); this.tone(1318, 0.16, { vol: 0.11, delay: 0.08 }); }
+  // A dull bump (out of room, a big landing).
+  thud(delay = 0) {
+    this.tone(95, 0.18, { vol: 0.28, slide: 0.6, delay });
+    this.whoosh(0.12, 900, 200, 0.08, delay);
+  }
+  // Air rushing: white noise through a band that slides from `from` to `to` hertz.
+  whoosh(dur, from, to, vol = 0.1, delay = 0) {
+    if (!this.on || !this.ctx) return;
+    if (!this.noise) {
+      const n = Math.round(this.ctx.sampleRate * 0.6);
+      this.noise = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+      const d = this.noise.getChannelData(0);
+      for (let k = 0; k < n; k++) d[k] = Math.random() * 2 - 1;
+    }
+    const t = this.ctx.currentTime + delay;
+    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    s.buffer = this.noise;
+    f.type = 'bandpass'; f.Q.value = 1.4;
+    f.frequency.setValueAtTime(from, t);
+    f.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(this.master);
+    s.onended = () => { s.disconnect(); f.disconnect(); g.disconnect(); }; // Safari keeps finished nodes otherwise
+    s.start(t);
+    s.stop(t + dur + 0.02);
+  }
 }
 
 // Haptics. Android has navigator.vibrate; iPhone Safari (iOS 18 and later) gives a tick when
