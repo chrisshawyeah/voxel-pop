@@ -1265,6 +1265,7 @@ function halfPlayed(n) {
 // played is saved as the page goes, pagehide).
 const MORE_GAMES = [
   { name: 'Tiddier', line: 'tidy the room', href: 'https://chrisshawyeah.github.io/cubby-crew/' },
+  { name: 'Swallower', line: 'swallow the whole scene', href: 'https://chrisshawyeah.github.io/swallower/' },
 ];
 // Each card's spoken name is the words it shows (18nov).
 function renderMoreGames() {
