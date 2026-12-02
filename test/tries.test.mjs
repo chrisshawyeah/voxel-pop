@@ -38,11 +38,14 @@ test('tries carry over restarts until a win, an attempt given up with no time ou
   assert.equal(t.summary(0, 'a'), '2 tries so far');
   t.send(0); t.jam();
   assert.equal(t.summary(0, 'a'), '3 tries so far');
+  assert.equal(t.short(0, 'a'), '3 tries');
   t.undo(); t.send(2); t.won();
   assert.equal(t.all().at(-1).tries, 4);
   t.begin(0, 'Doughnut', 'a');
   t.send(0); t.won();
   assert.match(t.summary(0, 'a'), /^Won on try 1 in 0:00; before: 4$/);
+  assert.equal(t.short(0, 'a'), 'Try 1 · 0:00');
+  assert.equal(t.short(5, 'a'), '');
   assert.deepEqual(t.all().map(a => a.end), ['restart', 'restart', 'won', 'won']);
 });
 

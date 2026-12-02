@@ -3,8 +3,8 @@
 // whose colour is round the back waits for it, as in the game.
 // greedy and plan wait for the pads to stop before each send; playLine, hastyGreedy and
 // hastyForecast (below) send while shots are still in the air, with the game's landing pause and
-// the game's own clock (pace() in js/logic.js: a tick runs three times as fast while there is
-// nothing to send), as a quick player does.
+// the game's own clock (pace() in js/logic.js: a tick runs FAST, four, times as fast while there
+// is nothing to send), as a quick player does.
 //
 // greedy: sends the front of any line whose colour can be hit right now, picked at random
 //   among those; when none can be hit, any front at random. This is "send whatever can shoot".
@@ -23,7 +23,7 @@
 // (forecastFirst and backtrack with `power`: the player who uses it well, rescue() and swapFor()).
 // The planning player uses it only when asked (plan's `power` option): a level's own test asks it
 // to win without, so no level is ever impossible without its power-up.
-import { cloneBoard, deploy, settle, isWon, freeSlot, tickGame, isJammed, busy, forecast, fates, pace, removeCube, canPower, usePower, STALL } from '../js/logic.js';
+import { cloneBoard, deploy, settle, isWon, freeSlot, tickGame, isJammed, busy, forecast, fates, pace, removeCube, canPower, usePower, STALL, FAST } from '../js/logic.js';
 import { rng } from '../js/levels.js';
 
 // The game's landing pause (LAND in js/main.js) in ticks, and the gaps a quick player leaves
@@ -32,14 +32,15 @@ export const LAND = 5;
 export const GAPS = [0, 150, 300, 600];
 export const HASTY_GAP = 150; // the hasty players tap every 150 ms
 
-// The game's clock for the timed players, as js/main.js tick() keeps it. Time is kept in
-// ninetieths of a second: a tick at normal speed takes 3 of them, at 3x one (pace() in js/logic.js,
-// asked as the game asks it; the players' taps are instant, so no finger is ever down). A tap
-// lands at its real time, between two ticks when that is when it falls, and the tick under way
-// keeps the part of it already run, as in the game: 150 ms after a tap on a tick is 4.5 ticks
-// at normal speed, so the next tap comes after the fourth tick, the one after that after the ninth.
-// A tap and a tick due at the same moment: the tick goes first.
-const units = ms => (ms * 90) / 1000;
+// The game's clock for the timed players, as js/main.js tick() keeps it. Time is kept in steps of
+// 1/(30 x FAST) of a second (a hundred-and-twentieth while FAST is 4): a tick at normal speed takes
+// FAST of them, sped up one (pace() in js/logic.js, asked as the game asks it; the players' taps are
+// instant, so no finger is ever down). A tap lands at its real time, between two ticks when that
+// is when it falls, and the tick under way keeps the part of it already run, as in the game: 150 ms
+// after a tap on a tick is 4.5 ticks at normal speed, so the next tap comes after the fourth tick,
+// the one after that after the ninth. A tap and a tick due at the same moment: the tick goes first.
+const PER_S = 30 * FAST; // clock steps a second
+const units = ms => (ms * PER_S) / 1000;
 
 // Plays a board on the game's clock, with the game's ticks and landing pause, without waiting for
 // the pads to stop: once `gap` ms have passed since the last tap and a pad is free, it asks
@@ -53,14 +54,14 @@ export function onClock(board, gap, choose, land = LAND, patient = false) {
   const g = units(gap);
   let sends = 0, t = 0;
   let ask = 0;  // when the player may tap (or look) next
-  let part = 0; // how much of the tick under way has run, of its 3 at normal speed
+  let part = 0; // how much of the tick under way has run, of its FAST steps at normal speed
   let quiet = 0; // ticks since a shot last left or landed (a whole turn of that: nothing will change)
-  const end = win => ({ win, sends, seconds: t / 90, ticks: st.tick });
+  const end = win => ({ win, sends, seconds: t / PER_S, ticks: st.tick });
   for (;;) {
     if (isWon(st)) return end(true);
     if (isJammed(st)) return end(false);
     const speed = pace(st);
-    const due = t + (3 - part) / speed; // when the next tick runs
+    const due = t + (FAST - part) / speed; // when the next tick runs
     if (t >= ask && freeSlot(st) >= 0) {
       const ci = choose(st);
       if (ci !== null && typeof ci === 'object') { // a power-up used (a planned line's { power: arg })

@@ -11,7 +11,7 @@
 //           wins, and the median undos of its wins, against `undos`
 //   sends   median sends per play of fc and of back (back's include the sends it took back)
 //   fire    seconds a winning line takes to fire for a player who sends the moment a pad frees
-//           (the game's clock: 3x only while there is nothing to send)
+//           (the game's clock: 4x only while there is nothing to send)
 //   person  the human-like player using the power-up (tools/players.mjs human): its median tries
 //           (against `tries`) and how often it wins on the first try; then without the power-up,
 //           how often it wins within ten tries (against `unaided` on a level built around it)

@@ -158,6 +158,17 @@ export class Tries {
     if (sofar) return `${sofar} ${sofar === 1 ? 'try' : 'tries'} so far`;
     return a && a.fp === fp ? 'First try' : '';
   }
+  // The same in a level page tile's few characters: "Try 2 · 3:10" for the last win, "3 tries" so far.
+  short(n, fp) {
+    const lv = this.d.levels[n];
+    if (!isObj(lv) || lv.fp !== fp) return '';
+    const a = this.d.open[n];
+    const sofar = lv.fails + (a && a.fp === fp ? a.jams : 0);
+    const last = Array.isArray(lv.wins) ? lv.wins.at(-1) : null;
+    const s = last ? Math.round(last.ms / 1000) : 0;
+    if (last && !sofar) return `Try ${last.tries} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    return sofar ? `${sofar} ${sofar === 1 ? 'try' : 'tries'}` : '';
+  }
   // Every finished attempt kept here, oldest first (tools/tries.mjs reads them from a page's storage
   // or from GlitchTip).
   all() { return this.d.done.slice(); }
