@@ -1839,7 +1839,8 @@ const measured = []; // per level: the forecast follower's rate and the backtrac
 // once as the machine has cores less one (LEVEL_WORKERS sets it): only the levels whose tests this run
 // will run (--test-name-pattern and --test-skip-pattern, as node --test passes them on).
 const levelName = (n, def) => `level ${n + 1} (${def.name}) is dealt as stored and the planning player wins it`;
-const flags = name => process.execArgv.filter(a => a.startsWith(`--${name}=`)).map(a => { const v = a.slice(name.length + 3); const m = /^\/(.*)\/([a-z]*)$/.exec(v); return m ? new RegExp(m[1], m[2]) : new RegExp(v); });
+// Each pattern given as --name=pattern or as --name pattern (node takes both).
+const flags = name => process.execArgv.flatMap((a, k, all) => (a.startsWith(`--${name}=`) ? [a.slice(name.length + 3)] : a === `--${name}` && k + 1 < all.length ? [all[k + 1]] : [])).map(v => { const m = /^\/(.*)\/([a-z]*)$/.exec(v); return m ? new RegExp(m[1], m[2]) : new RegExp(v); });
 const wanted = n => { const name = levelName(n, LEVELS[n]), only = flags('test-name-pattern'), skip = flags('test-skip-pattern'); return (!only.length || only.some(r => r.test(name))) && !skip.some(r => r.test(name)); };
 let pool = null;
 function measures(n) {
@@ -1851,10 +1852,13 @@ function measures(n) {
       const k = queue.shift();
       if (k === undefined) return;
       const w = new Worker(new URL('./level-worker.mjs', import.meta.url), { workerData: k });
-      w.once('message', m => { pool.get(k).resolve(m); w.terminate(); go(); });
-      w.once('error', e => { pool.get(k).reject(e); go(); });
+      let over = false; // the first of its answer, its error or its end counts, and the next level starts
+      const end = f => { if (!over) { over = true; f(); go(); } };
+      w.once('message', m => end(() => { pool.get(k).resolve(m); w.terminate(); }));
+      w.once('error', e => end(() => pool.get(k).reject(e)));
+      w.once('exit', code => end(() => pool.get(k).reject(new Error(`level ${k + 1}'s worker ended (exit ${code}) without measuring it`))));
     };
-    for (const k of queue) { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); pool.set(k, { promise, resolve, reject }); }
+    for (const k of queue) { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); promise.catch(() => {}); pool.set(k, { promise, resolve, reject }); } // a level's test still sees its failure; one failing before its test runs does not end the run
     for (let i = 0; i < width; i++) go();
   }
   if (!pool.has(n)) pool.set(n, { promise: Promise.resolve(measureLevel(n)) });

@@ -257,8 +257,10 @@ function fingerprints(n) {
   const L = buildLevel(n);
   if (!prints.has(L.def)) {
     const shape = [[L.model.sx, L.model.sy, L.model.sz], Array.from(L.model.cells).join(''),
-      L.board.columns.map(col => col.map(s => [s.color, s.count, s.hidden ? 1 : 0])), L.board.slots.length, L.board.power.kind];
-    prints.set(L.def, { shape: hash(JSON.stringify(shape)), play: hash(JSON.stringify([RULES, FLIGHT, ...shape])) });
+      L.board.columns.map(col => col.map(s => [s.color, s.count, s.hidden ? 1 : 0])), L.board.slots.length];
+    // The power-up is not the puzzle's shape (stars won on a level stay when only its power-up
+    // changes), but it is in the print: a saved attempt may have used it.
+    prints.set(L.def, { shape: hash(JSON.stringify(shape)), play: hash(JSON.stringify([RULES, FLIGHT, ...shape, L.board.power.kind])) });
   }
   return prints.get(L.def);
 }

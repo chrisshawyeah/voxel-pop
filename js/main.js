@@ -96,6 +96,7 @@ function loadStage() {
     stage = real;
     stageReady = true;
     $('loading').hidden = true;
+    if (state === 'play' && !levelsBox.open) { juice.intro(`Level ${current + 1}`, LEVELS[current].name); sound.start(); } // start() came before the stage
   }, () => { $('loading-words').textContent = 'The sculpture did not load. Reload the game to try again.'; });
 }
 const fx = new Fx($('fx'));
@@ -281,7 +282,7 @@ function showBoard(build = false) {
   renderPads(); renderQueues(false);
   passed = st.cleared >= st.total * 0.75 ? 2 : st.cleared >= st.total * 0.5 ? 1 : 0; // marks this board is already past say nothing
   progress();
-  juice.resetCombo();
+  juice.resetCombo(); juice.hush(); fx.floats.length = 0; fx.comets.length = 0; // the old board's words and rewards go
   if (build && !calm()) {
     // A level's start: the pads and then the lines pop up one after another, as the sculpture drops.
     padEls.forEach((p, k) => p.animate([{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'scale(1.1)', opacity: 1, offset: 0.6 }, { transform: 'none' }], { duration: 300, delay: 60 + k * 50, easing: 'ease-out', fill: 'backwards' }));
@@ -311,6 +312,11 @@ function showPower() {
   el.hidden = !p;
   $('queues').classList.toggle('pick', armed === 'swap');
   $('pads').classList.toggle('pick', armed === 'lift');
+  padEls.forEach((el, i) => { // while a lift waits, a taken pad is a button a keyboard or a screen reader can reach
+    const can = armed === 'lift' && !!st.slots[i];
+    el.setAttribute('role', can ? 'button' : 'img');
+    if (can) el.tabIndex = 0; else el.removeAttribute('tabindex');
+  });
   if (!p) return;
   const look = POWER_LOOK[p.kind], left = p.left > 0;
   if (el._kind !== p.kind) { el._kind = p.kind; el.querySelector('svg').innerHTML = look.icon; }
@@ -318,16 +324,20 @@ function showPower() {
   $('power-sub').textContent = armed ? 'tap here to cancel' : left ? '1 use' : 'used';
   el.classList.toggle('used', !left);
   el.classList.toggle('armed', !!armed);
-  el.classList.toggle('glow', state === 'jam' && powerRescues());
+  el.classList.toggle('glow', state === 'jam' && !armed && powerRescues()); // armed, it shows its dark ask instead
   el.setAttribute('aria-disabled', String(!left));
   el.setAttribute('aria-label', armed ? `${look.ask} to ${p.kind === 'swap' ? 'swap its front two crew' : 'lift its crew member back to its line'}, or tap here to cancel` : `${look.name}, power-up, ${left ? 'one use' : 'used'}`);
 }
 function onPower() {
   sound.unlock();
-  if ((state !== 'play' && state !== 'jam') || !stageReady || !st.power || !(st.power.left > 0)) { sound.nope(); return; }
+  if (armed) { armed = null; showPower(); return; } // a tap on it again puts it away
+  // Out of room only a power-up that gets play going again is used (a swap there would be spent for
+  // nothing, the pads still full); a swap or a lift is armed only with a line or a pad to take.
+  if ((state !== 'play' && state !== 'jam') || !stageReady || !st.power || !(st.power.left > 0) || (state === 'jam' && !powerRescues()) ||
+    !(st.power.kind === 'pad' || (st.power.kind === 'swap' ? st.columns : st.slots).some((_, k) => R.canPower(st, k)))) { sound.nope(); return; }
   closePreview(); inspect(-1);
   if (st.power.kind === 'pad') { usePowerNow(-1); return; }
-  armed = armed ? null : st.power.kind;
+  armed = st.power.kind;
   showPower();
 }
 function usePowerNow(arg) {
@@ -337,12 +347,15 @@ function usePowerNow(arg) {
   sound.power(); buzz.tick();
   powerBurst();
   const liftFrom = r.kind === 'lift' ? padEls[r.slot]?.querySelector('.crew')?.getBoundingClientRect() : null;
-  if (state === 'jam') { state = 'play'; jamClock = 0; padEls.forEach(p => p.classList.remove('stuck')); say('', 0); }
+  // Out of room nothing ticked, so the board kept none of the turning and tilting on the screen
+  // (V.handFrame): it takes that view now, as undo() gives it, before the ticks go on.
+  if (state === 'jam') { state = 'play'; jamClock = 0; padEls.forEach(p => p.classList.remove('stuck')); say('', 0); V.keepView(look, att, st.home); }
   boardChanged(true);
   saveAttempt();
   $('undo').disabled = false;
   if (r.kind === 'pad') {
     renderPads();
+    padState.length = 0; quietPads = true; // the new pads' names say again who sleeps and who parks
     if (!calm()) padEls.at(-1).animate([{ transform: 'scale(0.3) rotate(-20deg)', opacity: 0 }, { transform: 'scale(1.2) rotate(6deg)', opacity: 1, offset: 0.55 }, { transform: 'scale(0.94) rotate(-2deg)', offset: 0.8 }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
     const p = padEls.at(-1).getBoundingClientRect(), b = $('power').getBoundingClientRect();
     fx.comet(b.left + b.width / 2, b.top + b.height / 2, p.left + p.width / 2, p.top + p.height / 2, '#ffc531', 0.4, () => {
@@ -352,6 +365,7 @@ function usePowerNow(arg) {
     announce(`Pad ${r.slot + 1} added`);
   } else if (r.kind === 'lift') {
     padState[r.slot] = null;
+    if (lesson && lesson.id === r.shooter.id) lesson = null; // the sleeper the lesson showed is back in its line
     renderPad(r.slot); renderQueues();
     // The crew member hops from its pad back to the front of its line.
     const el = $('queues').children[r.line]?.querySelector('.front .crew');
@@ -374,10 +388,10 @@ $('power').addEventListener('click', onPower);
 // A crew member in a line moves from page rect `from` to where it stands now along an arc `lift`
 // pixels up (or down), landing squashed: the swap's two crew trading places, one over the other.
 function arc(el, from, lift) {
+  el.getAnimations().forEach(a => a.cancel()); // first: renderQueues()'s slide would start it back where it was
   const to = el.getBoundingClientRect();
   const k = to.width / (el.offsetWidth || to.width); // the slot's own scale (crew behind the front stand smaller)
   const dx = (from.left - to.left) / k, dy = (from.top - to.top) / k;
-  el.getAnimations().forEach(a => a.cancel());
   el.animate([
     { transform: `translate(${dx}px, ${dy}px)`, transformOrigin: '50% 100%' },
     { transform: `translate(${dx / 2}px, ${dy / 2 + lift}px) scale(0.9, 1.12)`, transformOrigin: '50% 100%', offset: 0.5 },
@@ -537,6 +551,7 @@ function renderPads() {
     pad.className = 'pad';
     pad.setAttribute('role', 'img');
     pad.addEventListener('click', () => { if (armed === 'lift') { if (st.slots[i]) usePowerNow(i); else sound.nope(); } }); // the lift's pad
+    pad.addEventListener('keydown', e => { if (armed === 'lift' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pad.click(); } });
     box.appendChild(pad);
     return pad;
   });
@@ -864,7 +879,7 @@ function teach() {
   const now = performance.now();
   countHint(now);
   if (state === 'play') {
-    if (current <= TEACH_UNTIL && !(taught & SENT) && !att.sends.length) text = HINT_SEND;
+    if (current <= TEACH_UNTIL && !(taught & SENT) && !att.sends.some(s => s[0] >= 0)) text = HINT_SEND; // a power-up used is no send
     else if (current === 0 && (taught & SENT) && !(taught & TICK_SEEN)) {
       if (tickShown < 0) tickShown = 0;
       if (tickShown < LESSON_MS) text = HINT_TICK;
@@ -1177,7 +1192,7 @@ function jam() {
   closePreview(); inspect(-1); teach();
   padEls.forEach(p => p.classList.add('stuck'));
   saveAttempt();
-  armed = null; showPower();
+  armed = null; showPower(); juice.hush();
   const kind = st.power && st.power.kind;
   if (powerRescues()) say(`Out of room. ${kind === 'pad' ? 'Use your extra pad' : 'Lift a crew member off a pad'}, or tap to ${att.canUndo ? 'undo' : 'try again'}.`, 0);
   else say(att.canUndo ? 'Out of room. Tap to undo your last send.' : 'Out of room. Tap to try again.', 0);
@@ -1617,7 +1632,7 @@ window.crumble = {
   // The level's power-up: { kind, left, armed }, and using it as the button does (a swap or a lift
   // with the line or pad, `arg`).
   get power() { return st.power && { ...st.power, armed }; },
-  usePower: arg => (st.power?.kind === 'pad' || arg === undefined ? onPower() : (state === 'play' || state === 'jam') && usePowerNow(arg)),
+  usePower: arg => (arg === undefined ? onPower() : (state === 'play' || state === 'jam') && stageReady && R.canPower(st, arg) && (state === 'play' || powerRescues()) && usePowerNow(arg)),
   // The effects alive now, every one of them capped (js/fx.js, js/render.js), for the checks.
   get effects() { return { ...fx.counts, ...stage.effects }; },
 };

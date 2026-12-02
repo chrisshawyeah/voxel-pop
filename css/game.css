@@ -214,7 +214,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .power.glow { background: #fff6c9; border-color: #ffc531; animation: power-glow 1s ease-in-out infinite; }
 @keyframes power-glow { 50% { box-shadow: 0 0 0 5px rgba(255, 197, 49, 0.45), 0 0 22px rgba(255, 197, 49, 0.8); transform: scale(1.1); } }
 /* while a swap waits for a line, the fronts get a dashed ring; while a lift waits, the taken pads do */
-.queues.pick .front { outline: 3px dashed var(--ink); outline-offset: 2px; border-radius: 30px; }
+.queues.pick .col:has(.s2) .front { outline: 3px dashed var(--ink); outline-offset: 2px; border-radius: 30px; } /* a line of one has nothing to swap */
 .pads.pick .pad:has(.crew) { outline: 3px dashed var(--ink); outline-offset: 2px; cursor: pointer; }
 
 /* ---- launch pads ---- */
@@ -480,6 +480,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 
 @media (max-height: 700px) {
   :root { --pad: 50px; --crew: 48px; --row2: 54px; --row3: 94px; --queues: 138px; }
+  .pads.six { --pad: 50px; --crew: 48px; } /* six no bigger than five here */
 }
 /* Short windows (a phone held sideways, a short laptop window): the sculpture on the left, the
    top bar, pads and lines on the right, so the lines are never cut off. */
@@ -501,6 +502,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
    stay on the screen. Shorter still, the sculpture gives way, never the lines. */
 @media (max-height: 520px) and (max-width: 559.98px) {
   :root { --pad: 42px; --crew: 40px; --row2: 44px; --row3: 78px; --queues: 108px; }
+  .pads.six { --pad: 42px; --crew: 40px; }
   .stage { min-height: 0; }
   .top { padding-top: 4px; grid-template-columns: 34px 38px minmax(0, 1fr) 38px 34px; }
   .nav { width: 38px; height: 38px; border-radius: 13px; }
@@ -508,9 +510,9 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
   .sound, .undo { width: 34px; height: 34px; }
   .title { min-height: 0; padding: 1px 10px 2px; }
   .title h1 { font-size: 16px; line-height: 1.1; }
-  .intro { top: 10px; padding: 6px 16px 8px; }
+  .intro { top: 60px; padding: 6px 16px 8px; } /* under the power-up (top 8, 48 tall) */
   .intro b { font-size: 22px; }
-  .combo { top: 12px; }
+  .combo { top: 60px; }
   .banner .tiles { display: none; }
   .title .sub { min-height: 14px; font-size: 12px; }
   .progress { height: 4px; margin-top: 2px; }
@@ -526,6 +528,6 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .loading i, .ending, .banner .stars svg, .banner .best, .banner.win, .banner.jam, .banner .tile, .pad.stuck .crew .body, .pad.stuck .crew::before, .rays,
-  .col .front .crew.ready .body, .col .front .crew .eyes i, .pad .crew .eyes i { animation: none; }
+  .col .front .crew.ready .body, .col .front .crew .eyes i, .pad .crew .eyes i, .power.glow { animation: none; }
   .progress i, .crew .body { transition: none; }
 }
