@@ -568,13 +568,13 @@ test('a ball is 0.8 of a cube across, never under 4 px nor over 12', () => {
 });
 
 test('a pinch holds the view still for as long as any finger is down, and the rest before its own turn starts only once they are all up', () => {
-  // js/main.js: the first finger grabs the view, the second starts the pinch and keeps the view held
-  // as a drag that does not move (19dec: it let go there, the rest ran out under the fingers and
-  // the sculpture slid round in the middle of a pinch). The crew fire all the while.
+  // js/main.js: the first finger grabs the view, the second starts the pinch and holds the view still
+  // (V.hold; 19dec: it let go there, the rest ran out under the fingers and the sculpture slid round
+  // in the middle of a pinch). The crew fire all the while.
   const att = new R.Attempt(R.cloneBoard(buildLevel(0).board)), look = V.newLook(), st = att.board;
   V.settleOn(look, st);
   V.grab(look); // the first finger
-  V.grab(look); // the second: the pinch
+  V.hold(look); // the second: the pinch
   const yaw = look.yaw, pitch = look.pitch;
   let clock = 0, shots = 0;
   for (let f = 0; f < 6 * 60; f++) { // six seconds of pinching, then a lone finger left on the glass
@@ -588,7 +588,7 @@ test('a pinch holds the view still for as long as any finger is down, and the re
       V.afterTick(look, was, st);
     }
     V.boardFrame(look, FRAME, st, true, Math.min(1, clock / GAP), GAP);
-    assert.equal(look.hand, 'drag', `frame ${f}: the hand went ${look.hand} with fingers still down`);
+    assert.equal(look.hand, 'hold', `frame ${f}: the hand went ${look.hand} with fingers still down`);
     assert.deepEqual([look.yaw, look.pitch], [yaw, pitch], `frame ${f}: the view moved under the fingers`);
   }
   assert.ok(shots > 0, 'the crew fired while the fingers were down');

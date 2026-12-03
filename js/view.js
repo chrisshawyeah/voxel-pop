@@ -5,11 +5,13 @@
 //
 // `look.hand` says who has the view:
 //   'drag'  a finger or the mouse turns and tilts it (js/main.js moves look.yaw and look.pitch);
+//   'hold'  fingers are down but none turns it (a pinch, and a finger left after one): it stays
+//           still, with no rest counting down, until every finger is up (19dec);
 //   'fling' let go while still moving: it turns on, slowing, at look.vy and look.vp;
 //   'rest'  it stays still for REST seconds;
 //   'ramp'  the board takes the view and the sculpture's own turn comes back, one step every other tick;
 //   'auto'  it turns on its own, as the rules turn it.
-// While the player has it (drag, fling, rest) the board takes the view on the screen before every
+// While the player has it (drag, hold, fling, rest) the board takes the view on the screen before every
 // tick (beforeTick), so the rules look from where the screen shows it. Otherwise the screen shows the
 // board's own view, turning between two ticks as the rules will turn it (boardFrame); a jump of the
 // board's view (the camera swinging round for crew who wait, a step of its height) glides on the
@@ -32,6 +34,9 @@ export const newLook = () => ({ yaw: R.yawRad(R.START_YAW), pitch: R.pitchRad(R.
 export const TURN_PX = 0.011; // radians of turn per pixel dragged sideways
 export const TILT_PX = 0.007; // radians of tilt per pixel dragged up or down
 export function grab(look) { look.hand = 'drag'; look.vy = look.vp = 0; look.gy = look.gp = undefined; look.to = null; }
+// A pinch's fingers keep the view still and turn nothing, however long they stay down; the last one
+// up lets go (letGo(look, 0, 0)), and only then does the rest count down.
+export function hold(look) { grab(look); look.hand = 'hold'; }
 // Zoomed in by the pinch (`zoom` times, the lens below), a pixel turns and tilts it that many times
 // less, so the cubes under the finger keep up with it as they do at 1 time (19dec).
 export function drag(look, dx, dy, zoom = 1) {
@@ -171,7 +176,7 @@ export function boardFrame(look, dt, st, playing, phase, tickSeconds) {
   look.fromY = look.yaw; look.fromP = look.pitch;
 }
 function screenFrame(look, dt, st, playing, phase, tickSeconds) {
-  if (look.hand === 'drag' || look.hand === 'fling' || look.hand === 'rest') return;
+  if (look.hand === 'drag' || look.hand === 'hold' || look.hand === 'fling' || look.hand === 'rest') return;
   if (playing && st && look.to) {
     const g = look.to;
     g.t += dt;
