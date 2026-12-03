@@ -99,8 +99,9 @@ level stays one puzzle with one known tool, and nothing piles up to make a later
 room with an extra pad or a lift left, the button glows and the message offers it next to undo.
 Using it is a move like a send: undo takes it back (the power-up comes back too), and a saved attempt
 plays it again (`usePower()` and `Attempt.power()` in `js/logic.js`). One level is built around
-its own (`needs` in `js/levels.js`: 20, the atom; the submarine, jellyfish, hourglass and pagoda keep
-their first size and tuning until their bigger sculptures reach their bands): a player
+its own (`needs` in `js/levels.js`: 20, the atom; the submarine and pagoda keep
+their first size and tuning until their bigger sculptures reach their bands; the jellyfish and
+hourglass are grown, each on one pad fewer, two): a player
 who reads the forecast but never uses the power-up wins at most 15% of plays, one who uses it well
 wins inside the level's band on the curve, and the planning player still finds a win without it, so
 no level is ever impossible without its power-up.
@@ -256,7 +257,9 @@ every pad firing, by file.
 
 The sculptures grow with the levels: the teaching levels keep their size (364 to 959 cubes), then
 from about 1,100 cubes on level 4 to 12,700 on the atom, level 20 (`scale` from 1 to 2.45), with
-the crew's numbers grown to match. On the atom a rules tick takes 0.3 to 0.7 ms on average on a
+the crew's numbers grown to match. The jellyfish (4,506 cubes) and hourglass (4,703) reached their
+bands at the bigger size only with one pad fewer, two each; the submarine and pagoda, levels 12
+and 17, are still at their first size while theirs are tuned. On the atom a rules tick takes 0.3 to 0.7 ms on average on a
 desktop, under 3 ms for 95 ticks in 100; the slowest, up to about 6 ms on a busy machine, are the
 ticks where the turning sculpture reaches a new view (one in seven). The sight checks keep each
 cube's answer for the view and the cubes that hid it, and each colour's cubes in aim order for the
@@ -303,8 +306,8 @@ before it, except a level whose band sits wholly above the one before (the breat
 undos stay at most 3 up to level 12 and at most 6 after, and from one level to the next rise by at
 most 4 and fall by at most 1 (the breather left out). The median jumps from 0 to a level's full
 depth once the follower wins less than half the time, which is why one level may rise by 3 at once
-(the space station, level 15, at 3; then 3, 4, 4 and 6). The hourglass, which needs no undo at its
-first size, comes before it, as level 14.
+(the space station, level 15, at 3; then 3, 4, 4 and 6). The hourglass, which needs about 2 undos at
+its bigger size, comes before it, as level 14.
 `curveMisses()` in `tools/players.mjs` checks it all; the tests and the deal picker both use it.
 
 Since a crew member can hit its colour from any side, a colour all on the outside never makes
