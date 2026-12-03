@@ -136,7 +136,8 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   sculpture lands; crew crouch, hop and land squashed on their pads, their bodies drain as they
   fire, and finishing they hop and pop into sparkles with "+120" while a sparkle carries their cubes
   to the progress bar; shots fly as small white balls, edged in the crew member's colour, with a
-  short tail, sized to the cubes (most of a cube across, 4 to 12 px), and at most one ball leaves a
+  short tail, sized to the cubes (most of a cube across, 4 to 12 px, narrowing to 0.7 of that by
+  the time it lands), and at most one ball leaves a
   pad every 40 ms, so a big sculpture's volleys stay a few balls in the air (the shots between still
   land, glow and pop their cubes, just without a ball drawn); cubes swell a fifth, pop past their
   size, and where a ball lands, burst into a few chips about a third of a cube across that are gone
