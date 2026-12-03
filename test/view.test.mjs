@@ -81,7 +81,11 @@ function play(n, seed, seconds, every) {
 
 test('every shot takes a cube that shows on the screen as drawn the moment it leaves, turning on its own, at 3x and after a flick', () => {
   const shots = [];
-  for (const model of ['teapot', 'birdcage', 'atom']) {
+  // The treehouse fires dozens of shots during flicks at 1x at any of the sizes tried (main's, and the
+  // sculptures at five sixths of their cubes, 19dec), where the other three fire a few or none: the
+  // crew here keep every pad busy, so most shots leave at 3x, and a flick holds every shot (R.WHIRL)
+  // for its first 0.3 s. Without it, smaller sculptures left no shot checked while 'fling'.
+  for (const model of ['teapot', 'birdcage', 'atom', 'treehouse']) {
     const n = LEVELS.findIndex(d => d.model === model);
     for (const s of play(n, 7 + n, 24, 2.5)) shots.push({ level: LEVELS[n].name, ...s });
   }
