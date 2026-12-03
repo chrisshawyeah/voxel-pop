@@ -99,9 +99,9 @@ level stays one puzzle with one known tool, and nothing piles up to make a later
 room with an extra pad or a lift left, the button glows and the message offers it next to undo.
 Using it is a move like a send: undo takes it back (the power-up comes back too), and a saved attempt
 plays it again (`usePower()` and `Attempt.power()` in `js/logic.js`). One level is built around
-its own (`needs` in `js/levels.js`: 20, the atom; the submarine and pagoda keep
-their first size and tuning until their bigger sculptures reach their bands; the jellyfish and
-hourglass are grown, each on one pad fewer, two): a player
+its own (`needs` in `js/levels.js`: 20, the atom; the pagoda keeps
+its first size and tuning until its bigger sculpture reaches its bands; the jellyfish and
+hourglass are grown, each on one pad fewer, two, and the submarine at 1.21): a player
 who reads the forecast but never uses the power-up wins at most 15% of plays, one who uses it well
 wins inside the level's band on the curve, and the planning player still finds a win without it, so
 no level is ever impossible without its power-up.
@@ -274,8 +274,9 @@ the crew's numbers grown to match. The cubes draw about a fifth bigger than they
 December 2nd: "scale the blocks 2.5 instead of 3"): every grown sculpture's `scale` was multiplied by
 5/6, never below 1. The jellyfish and hourglass grew on December 3rd (to 1.45 and 1.55, 4,506 and
 4,703 cubes, reaching their bands at that size only with one pad fewer, two each) and were then
-multiplied by 5/6 too (1.21 and 1.29, 2,597 and 2,833 cubes); the submarine and pagoda, levels 12
-and 17, are still at their first size while theirs are tuned. The birdcage, level 11, keeps its size
+multiplied by 5/6 too (1.21 and 1.29, 2,597 and 2,833 cubes); the submarine, level 12, was grown on
+December 3rd to 1.21 (2,420 cubes, five sixths of its planned 1.45), on its three pads, with its crew
+mended by hand where the greedy plays stranded an orange; the pagoda, level 17, keeps its first size. The birdcage, level 11, keeps its size
 but has two pads since December 3rd: on three, the player who reads the forecast won every play (its band is
 44 to 60%); on two it wins 49%. At the earlier atom (2.45, 12,700 cubes) a rules tick takes 0.3 to 0.7 ms on average on a
 desktop, under 3 ms for 95 ticks in 100; the slowest, up to about 6 ms on a busy machine, are the
