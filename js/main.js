@@ -289,6 +289,7 @@ function showBoard(build = false) {
   lessonBreak();
   padState.length = 0;
   quietPads = true; // the pads are as they were: nobody newly parks or wakes
+  fcOld.clear(); // another board: no front shows a forecast worked out on the one before
   boardChanged(true);
   renderPads(); renderQueues(false);
   passed = st.cleared >= st.total * 0.75 ? 2 : st.cleared >= st.total * 0.5 ? 1 : 0; // marks this board is already past say nothing
@@ -700,13 +701,28 @@ function boardChanged(sent) {
   rev++;
   if (sent) { sentRev++; fates = R.fates(st); }
 }
+// At most one forecast is worked out a frame (Work item 3dec). On the atom one forecast takes about
+// 15 ms on a fast computer and twice that on a phone, and once the board changed the fronts' marks,
+// their spoken names and the open tip asked for every line's in the same frame: a frame of 50 to 70 ms
+// every few hundred milliseconds while shots flew, and two to three times that at a phone's speed.
+// Now a front whose forecast is not worked out yet in this frame keeps the one it had before the
+// board changed (fcOld), for a frame or two, and only a front that had none waits for nobody.
+let fcSpent = 0, fcStale = false; // forecasts worked out in this frame; one shown from before since fcStale was cleared
+const fcOld = new Map();
 function forecastFor(ci) {
   const s = st.columns[ci]?.[0];
   if (!s || s.hidden || R.freeSlot(st) < 0) return null;
   const at = fcStamp();
-  if (fcAt !== at) { fcKinds.clear(); fcAt = at; }
+  if (fcAt !== at) {
+    for (const [k, f] of fcKinds) fcOld.set(k, f);
+    fcKinds.clear(); fcAt = at;
+  }
   const k = `${s.color}:${s.count}`;
-  if (!fcKinds.has(k)) fcKinds.set(k, R.forecast(st, ci, LAND, fates));
+  if (!fcKinds.has(k)) {
+    if (fcSpent > 0 && fcOld.has(k)) { fcStale = true; return fcOld.get(k); }
+    fcKinds.set(k, R.forecast(st, ci, LAND, fates));
+    fcSpent++;
+  }
   return fcKinds.get(k);
 }
 const IF_NONE = 'with no more sends';
@@ -722,10 +738,12 @@ const fcWords = f => (!f ? 'no free pad' : `${fcHead(f)}, ${IF_NONE}`);
 let labelAt = '', labelMs = 0, labelNext = -1; // labelNext: the front to bring up to date next, -1 when none waits
 function labelFronts(now = false) {
   const t = performance.now();
+  fcStale = false;
   if (now || marksShown()) {
     if (!now && labelAt === fcStamp()) return;
     labelAt = fcStamp(); labelMs = t; labelNext = -1;
     fronts.forEach((el, ci) => labelFront(el, ci));
+    if (fcStale) labelAt = ''; // a name took a forecast from before the change: named again next frame
     return;
   }
   if (labelNext < 0) {
@@ -733,6 +751,7 @@ function labelFronts(now = false) {
     labelAt = fcStamp(); labelMs = t; labelNext = 0;
   }
   labelFront(fronts[labelNext], labelNext);
+  if (fcStale) return; // this front is named again next frame, with its own forecast
   if (++labelNext >= fronts.length) labelNext = -1;
 }
 function labelFront(el, ci) {
@@ -1274,6 +1293,7 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); // the first frame's time can come before the script's
   last = now;
+  fcSpent = 0; // one forecast a frame (forecastFor)
   // Where things are on the page, read before this frame changes anything (one layout, not one a shot).
   padRects = null;
   stage.measure();

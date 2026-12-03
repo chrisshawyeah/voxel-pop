@@ -266,7 +266,13 @@ desktop, under 3 ms for 95 ticks in 100; the slowest, up to about 6 ms on a busy
 ticks where the turning sculpture reaches a new view (one in seven). The sight checks keep each
 cube's answer for the view and the cubes that hid it, and each colour's cubes in aim order for the
 view, so a shot costs only the cubes it looks past (`aimList()`, `sightCaches()` in `js/logic.js`). On a big sculpture the forecasts under the
-fronts are worked out every 15 changes while shots fly (`BIG_FC` in `js/main.js`).
+fronts are worked out every 15 changes while shots fly (`BIG_FC` in `js/main.js`), and at most one
+a frame (`forecastFor()`): the other fronts keep the forecast they had for a frame or two. On the
+atom one forecast takes about 15 ms on a fast computer; worked out for every front at once it made a
+frame of 50 to 180 ms every few hundred milliseconds while shots flew. Measured at an iPhone's size in
+Chrome on an M5 Mac (`tools/phone-speed.mjs`, 40 s of the atom with 14 sends): at full speed, frames
+over 33 ms went from 7 to none; with the processor slowed four times, about a phone's speed, frames
+over 50 ms went from 26 to 9. `tools/phone-profile.mjs` shows where a slow frame's time goes.
 
 Each level is dealt from its line in `js/levels.js`; the game never searches. Test players in
 `tools/players.mjs` measure a level: a *planning* player that searches for a winning order
