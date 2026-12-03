@@ -7,6 +7,7 @@
 // start, and a colour cleared sends a ring out from under it.
 import * as THREE from 'three';
 import { camBack, yawRad, FLIGHT, TICK_RATE } from './logic.js';
+import { cubeAt1, panIn } from './view.js';
 
 const CHIP_POOL = 1400;
 const PUFF_POOL = 48;
@@ -127,7 +128,8 @@ export class Stage {
     this.onLand = null;       // called once as the sculpture lands at a level's start (js/main.js)
     this.chipsLeft = CHIPS_A_FRAME; // chips and puffs this frame may still start
     this.puffsLeft = PUFFS_A_FRAME;
-    this.big = 1;             // how much bigger chips fly on a big sculpture (load())
+    this.zoom = 1; this.panX = this.panY = 0; // the pinch's lens (js/view.js), set by js/main.js each frame
+    this.cube1 = 8;           // one cube's width on the screen at 1 time, in CSS px (frame())
     this.resize();
   }
 
@@ -185,9 +187,6 @@ export class Stage {
     const rad = reach + 0.5;
     this.shadow.scale.set(rad * 2, rad * 2, 1); // fades out at its edges, so it is never cut off
     this.size = { top, reach, rad };
-    // The atom is about six times as wide as the doughnut and drawn that much smaller: its chips are
-    // made bigger and thrown faster to match, so they read on a phone.
-    this.big = Math.max(1, reach / 9); // the win's finale only: a shot's chips are sized in cubes (19dec)
     this.flashes.clear();
     this.pops.length = 0;
     this.wob = this.wobV = 0;
@@ -247,13 +246,15 @@ export class Stage {
     this.dist = d;
     this.camera.position.set(0, ty + sp * d, cp * d);
     this.camera.lookAt(0, ty, 0);
-    // The pinch (19dec): the lens narrows at the same place (three.js zoom), and the window it shows
-    // is moved by the pan, the window's centre in parts of the stage (0 is the middle). The window
-    // never leaves the 1-time frame.
+    // One cube's width on the screen at 1 time (cubePx), from the stage's height read this frame.
+    const r = this.rect || this.canvas.getBoundingClientRect();
+    if (r.height > 0) this.cube1 = cubeAt1(this.camera.fov, this.camera.aspect, r.height, top, reach, p);
+    // The pinch (19dec, js/view.js lens): the lens narrows at the same place (three.js zoom), and the
+    // window it shows is moved by the pan, the window's centre in parts of the 1-time frame (0 is the
+    // middle). The window never leaves the 1-time frame.
     const z = Math.max(1, this.zoom || 1);
-    const room = 0.5 - 0.5 / z;
-    this.panX = Math.max(-room, Math.min(room, this.panX || 0));
-    this.panY = Math.max(-room, Math.min(room, this.panY || 0));
+    this.panX = panIn(this.panX || 0, z);
+    this.panY = panIn(this.panY || 0, z);
     this.camera.zoom = z;
     if (this.panX || this.panY) {
       const W = 1000, H = 1000 / this.camera.aspect;
@@ -263,12 +264,9 @@ export class Stage {
   }
 
   // One cube's width on the screen now, in CSS px, at the sculpture's middle, counting the zoom
-  // (19dec): js/fx.js sizes the shots and hits from it, and the chips' count follows it.
-  get cubePx() {
-    const r = this.rect || this.canvas.getBoundingClientRect();
-    if (!this.dist || !r.height) return 8;
-    return (r.height / (2 * this.dist * Math.tan((this.camera.fov * Math.PI) / 360))) * Math.max(1, this.zoom || 1);
-  }
+  // (19dec; frame() refreshes it): js/fx.js sizes the shots and hits from it, and the chips' count
+  // follows it.
+  get cubePx() { return this.cube1 * Math.max(1, this.zoom || 1); }
 
   // Cell centre in world space, now.
   world(i, out = tmpV) {
@@ -309,9 +307,9 @@ export class Stage {
   }
 
   // The rules landed a shot on cube i: it pops now, with a puff, and bursts into chips. `together`
-  // is how many cubes land in this tick: they share the frame's chips (CHIPS_A_FRAME), each at
-  // least one while any are left.
-  // `burst` false (a shot drawn without a ball, js/fx.js BALL_GAP): it pops with no chips and no puff.
+  // is how many cubes burst in this tick: they share the frame's chips (CHIPS_A_FRAME), each at
+  // least one while any are left. With `burst` false (its shot drew no ball, js/fx.js BALL_GAP;
+  // 19dec) it swells and pops with no chips and no puff.
   hit(i, together = 1, burst = true) {
     const id = this.idOf[i];
     if (id < 0) return;
@@ -319,13 +317,15 @@ export class Stage {
     this.flashes.delete(id);
     this.uncover(i);
     this.pops.push({ id, t: 0 });
-    const color = this.colors[this.model.cells[i] - 1];
-    const p = this.world(i, new THREE.Vector3());
-    // Fewer chips the smaller the cubes show (19dec): 5 from 10 px a cube, 3 from 6, 2 below.
-    const c = this.cubePx, most = c >= 10 ? CHIPS : c >= 6 ? 3 : 2;
-    const n = Math.min(this.chipsLeft, calm() ? Math.min(2, most) : Math.max(1, Math.min(most, Math.round(CHIPS_A_FRAME / together))));
-    if (burst && n > 0) { this.burst(p, color, n); this.chipsLeft -= n; }
-    if (burst && this.puffsLeft > 0) { this.puffsLeft--; this.puff(p, color); }
+    if (burst) {
+      const color = this.colors[this.model.cells[i] - 1];
+      const p = this.world(i, new THREE.Vector3());
+      // Fewer chips the smaller the cubes show (19dec): 5 from 10 px a cube, 3 from 6, 2 below.
+      const c = this.cubePx, most = c >= 10 ? CHIPS : c >= 6 ? 3 : 2;
+      const n = Math.min(this.chipsLeft, calm() ? Math.min(4, most) : Math.max(1, Math.min(most, Math.round(CHIPS_A_FRAME / together))));
+      if (n > 0) { this.burst(p, color, n); this.chipsLeft -= n; }
+      if (this.puffsLeft > 0) { this.puffsLeft--; this.puff(p, color); }
+    }
     if (!calm() && this.wob > -0.03 && this.wobV > -1.2) this.wobV = Math.max(-1.2, this.wobV - 0.35); // a hit gives a little, never much, and never cuts a bigger shove short (kick())
   }
 
@@ -363,10 +363,12 @@ export class Stage {
       c.life = c.max = 0.3 + Math.random() * 0.15;
       c.size = 0.83 + Math.random() * 0.5; // 0.25 to 0.4 of a cube (the chip is 0.3 across)
       c.p.copy(p);
+      // At most about 2.6 cubes a second across and 4 up, falling at 0.7 of GRAVITY: by 0.45 s a chip
+      // is at most about 1.45 cubes from where it started, at any height of the camera.
       c.v.set(
-        out.x * 1.8 + cx * 0.5 + (Math.random() - 0.5) * 2.4,
-        1.5 + cy * 0.6 + Math.random() * 2,
-        out.z * 1.8 + cz * 0.5 + (Math.random() - 0.5) * 2.4,
+        out.x * 1.3 + cx * 0.3 + (Math.random() - 0.5) * 1.6,
+        2.2 + cy * 0.6 + Math.random() * 1.4,
+        out.z * 1.3 + cz * 0.3 + (Math.random() - 0.5) * 1.6,
       );
       c.fall = GRAVITY * 0.7;
       c.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
@@ -408,6 +410,9 @@ export class Stage {
   // colours spread out under it.
   finale() {
     const rad = this.size ? this.size.rad : 3, top = this.size ? this.size.top : 5;
+    // It fills the whole sculpture's space, so it is sized to the sculpture, not to one cube: the
+    // atom is about six times as wide as the doughnut, and its chips fly that much further.
+    const wide = Math.max(1, (this.size ? this.size.reach : 9) / 9);
     for (let q = 0; q < RING_POOL && this.colors?.length; q++) {
       const r = this.rings[this.ringNext];
       this.ringNext = (this.ringNext + 1) % RING_POOL;
@@ -421,8 +426,8 @@ export class Stage {
       c.life = c.max = 1.2 + Math.random() * 0.9;
       c.size = 0.6 + Math.random() * 0.8;
       c.p.set((Math.random() - 0.5) * rad, Math.random() * top, (Math.random() - 0.5) * rad);
-      c.v.set((Math.random() - 0.5) * 14, 5 + Math.random() * 12, (Math.random() - 0.5) * 14).multiplyScalar(Math.sqrt(this.big));
-      c.fall = GRAVITY * this.big;
+      c.v.set((Math.random() - 0.5) * 14, 5 + Math.random() * 12, (Math.random() - 0.5) * 14).multiplyScalar(Math.sqrt(wide));
+      c.fall = GRAVITY * wide;
       c.w.set((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16);
       this.chips.setColorAt(id, this.colors[k % this.colors.length]);
       changed(this.chips.instanceColor, id, 3);
