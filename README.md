@@ -322,8 +322,9 @@ before it, except a level whose band sits wholly above the one before (the breat
 undos stay at most 3 up to level 12 and at most 6 after, and from one level to the next rise by at
 most 4 and fall by at most 1 (the breather left out). The median jumps from 0 to a level's full
 depth once the follower wins less than half the time, which is why one level may rise by 3 at once
-(the space station, level 15, at 3; then 3, 4, 4 and 6). The hourglass, which needs about 2 undos at
-its bigger size, comes before it, as level 14.
+(the space station, level 15, at 3; then 3, 4, 4 and 6). The hourglass, which needed about 2 undos at
+its bigger size, comes before it, as level 14; with its crew written out again (December 3rd) the
+follower with undo and the pad wins it without undoing.
 `curveMisses()` in `tools/players.mjs` checks it all; the tests and the deal picker both use it.
 
 Beside the curve, a *person* (`human` in `tools/players.mjs`), the test player most like someone
