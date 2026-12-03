@@ -1173,6 +1173,7 @@ test('every level on one page: the level name opens it, a tile per level with it
     const els = {};
     new Function('$', 'LEVELS', 'bestStars', 'kept', 'store', 'current', 'state', `
       const ATTEMPT_KEY = n => \`crumble-crew.attempt.\${n + 1}\`, printOf = n => \`print \${n}\`, renderMoreGames = () => {};
+      const tries = { summary: () => null, short: () => '' }; // nobody has tried a level yet (js/tries.js)
       ${mainPart('STAR_SVG')}
       ${mainPart('starRow')}
       ${mainPart('halfPlayed')}
@@ -1273,6 +1274,7 @@ test('a win with every level showing: the next level waits for the page to close
       };
       const R = { Attempt: class {} }, buildLevel = () => ({ board: { columns: [] } }), savedAttempt = () => null, saveAttempt = noop, syncAddress = noop;
       const lessonBreak = noop, showBoard = noop, lookAtBoard = noop, say = noop, showPower = noop;
+      const tries = { begin: noop, restart: noop, won: noop, jam: noop }, printOf = n => 'print ' + n; // the tries kept (js/tries.js)
       let armed = null; // the power-up's button (win() puts an armed one away)
       const reloadAt = n => { state = 'gone'; env.starts.push([n, 'reload']); return true; };
       // start() from js/main.js; a level it really starts (gen moves on) is noted.
@@ -1465,9 +1467,10 @@ test('a new version does not load while every level shows: the page is in use (6
 
 test('under every level nothing moves or is drawn, and no confetti piles up behind it (6dec)', () => {
   // frame() and ending() from js/main.js on a stand-in page.
-  const env = { done: [], open: true, parties: 0 };
+  const env = { done: [], open: true, parties: 0, played: [] };
   const frame = new Function('env', `
-    let last = 0, lastWall = Date.now(), state = 'play';
+    let last = 0, prevFrame = 0, lastWall = Date.now(), state = 'play';
+    const document = { visibilityState: 'visible' }, tries = { tick: ms => env.played.push(ms) }; // play time (js/tries.js)
     const AWAY_MS = 1e9, stageReady = true, reopened = () => {}, requestAnimationFrame = () => {};
     const levelsBox = { get open() { return env.open; } };
     const tick = () => env.done.push('tick'), showView = () => env.done.push('view');
@@ -1480,6 +1483,7 @@ test('under every level nothing moves or is drawn, and no confetti piles up behi
   assert.deepEqual(env.done, [], 'the page open: no flick, no tick, no view, no drawing');
   env.open = false; frame(32);
   assert.deepEqual(env.done, ['hand', 'tick', 'view', 'stage', 'fx'], 'the page shut: the game goes on, a flick first');
+  assert.deepEqual(env.played, [16], 'play time counts only the frame with the page shut');
   const ending = new Function('env', `
     let state = 'play', clearedMask = 0, allCleared = 0, cleanMask = 0, partyTimer = 0;
     const gen = 1, ALL = 3, DONE_KEY = 'd', CLEARED_KEY = 'c', SAVE_KEY = 's', LEVELS = [{}, {}];
