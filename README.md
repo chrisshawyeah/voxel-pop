@@ -379,7 +379,8 @@ deals a sculpture over and over and prints, as lines to copy in, each deal with 
 moments whose winning line holds and fires within 30 seconds, with its measures. When no deal has
 a trap, `node tools/traps.mjs design <sculpture> --deal=N` starts from one and moves crew between
 and along the lines, keeping each change that leaves the level won and closer to a trap (the
-beehive's, Ferris wheel's and carousel's lines were made this way).
+beehive's, Ferris wheel's and carousel's lines were made this way; the carousel's were then moved
+one crew member or a few cubes at a time until no send strands anyone).
 
 After changing a dealt level's settings (levels 1 to 3), pick a deal for them, then check every level:
 
