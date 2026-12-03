@@ -566,3 +566,36 @@ test('a ball is 0.8 of a cube across, never under 4 px nor over 12', () => {
   assert.ok(near(ballPx(10), 8));
   assert.equal(ballPx(40), 12);
 });
+
+test('a pinch holds the view still for as long as any finger is down, and the rest before its own turn starts only once they are all up', () => {
+  // js/main.js: the first finger grabs the view, the second starts the pinch and keeps the view held
+  // as a drag that does not move (19dec: it let go there, the rest ran out under the fingers and
+  // the sculpture slid round in the middle of a pinch). The crew fire all the while.
+  const att = new R.Attempt(R.cloneBoard(buildLevel(0).board)), look = V.newLook(), st = att.board;
+  V.settleOn(look, st);
+  V.grab(look); // the first finger
+  V.grab(look); // the second: the pinch
+  const yaw = look.yaw, pitch = look.pitch;
+  let clock = 0, shots = 0;
+  for (let f = 0; f < 6 * 60; f++) { // six seconds of pinching, then a lone finger left on the glass
+    if (R.freeSlot(st) >= 0) { const i = st.columns.findIndex(c => c.length); if (i >= 0) att.send(i, LAND); }
+    V.handFrame(look, FRAME, att, true);
+    for (clock += FRAME; clock >= GAP; clock -= GAP) {
+      V.beforeTick(look, att, null);
+      if (V.swingFirst(look, st)) break;
+      const was = V.viewOf(st);
+      shots += R.tickGame(st).shots.length;
+      V.afterTick(look, was, st);
+    }
+    V.boardFrame(look, FRAME, st, true, Math.min(1, clock / GAP), GAP);
+    assert.equal(look.hand, 'drag', `frame ${f}: the hand went ${look.hand} with fingers still down`);
+    assert.deepEqual([look.yaw, look.pitch], [yaw, pitch], `frame ${f}: the view moved under the fingers`);
+  }
+  assert.ok(shots > 0, 'the crew fired while the fingers were down');
+  // Every finger up: the usual rest, REST seconds, and then the sculpture's own turn comes back.
+  V.letGo(look, 0, 0);
+  let rest = 0;
+  while (look.hand === 'rest') { V.handFrame(look, FRAME, att, true); rest += FRAME; }
+  assert.equal(look.hand, 'ramp');
+  assert.ok(Math.abs(rest - V.REST) <= FRAME + 1e-9, `the rest took ${rest} s`);
+});

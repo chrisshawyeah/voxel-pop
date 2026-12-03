@@ -1585,8 +1585,11 @@ $('fit').addEventListener('click', () => fitLens(V.FIT_MS));
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     cv.setPointerCapture(e.pointerId);
     if (fingers.size === 2) {
-      // The drag ends where it is, with no fling, and the pinch starts. A pinch is never a tap.
-      if (finger !== null && look.hand === 'drag') V.letGo(look, 0, 0);
+      // The drag stops where it is, with no fling, and the pinch starts. A pinch is never a tap. The
+      // player keeps the view, still (a drag that does not move): nothing turns on its own, and no
+      // rest counts down, until every finger is up (end()). Let go here, the rest ran out under the
+      // fingers and the sculpture slid round in the middle of a pinch.
+      if (!levelsBox.open) V.grab(look);
       finger = null;
       dragged = Infinity;
       lensEase = null;
@@ -1635,6 +1638,13 @@ $('fit').addEventListener('click', () => fitLens(V.FIT_MS));
     if (pinch) {
       if (fingers.size >= 2) pinchFrom(); // a third finger lifted: the two left pinch on from here
       else { pinch = null; after = fingers.size > 0; }
+      if (!fingers.size && look.hand === 'drag') V.letGo(look, 0, 0); // all up: the usual rest, then its own turn
+      return;
+    }
+    if (after && !fingers.size) {
+      // The finger left after a pinch lifted: it turned nothing, and the rest starts only now.
+      after = false;
+      if (look.hand === 'drag') V.letGo(look, 0, 0);
       return;
     }
     if (!fingers.size) after = false;
