@@ -20,6 +20,7 @@ const BALL = 0.8;     // a ball is this much of a cube across (the references' w
 const BALL_MIN = 4;   // ... and never under 4 px (raise it to 6 if it is hard to see on a phone) ...
 const BALL_MAX = 12;  // ... or over 12 px, however far the pinch zooms in
 const STRETCH = 1.3;  // the most a ball stretches along its way (1.9 before 19dec)
+const SHRINK = 0.7;   // a ball narrows evenly to this much of its width where it lands (Cube Land's bullet minScale 0.7)
 const TAIL = 4;       // a tail is at most this many cubes of path
 const MAX_RINGS = 80;
 const MAX_SPARKS = 240;
@@ -253,7 +254,7 @@ export class Fx {
       s.trail.push(x, y);
       if (s.trail.length > TRAIL * 2) s.trail.splice(0, 2);
       cutTrail(s.trail, TAIL * this.cube); // at most 4 cubes long, as the references' tails (2.5-6 cubes)
-      const d = ballPx(this.cube);
+      const d = ballPx(this.cube) * (1 - (1 - SHRINK) * Math.min(1, q)); // full width (at least 4 px) at its pad, 0.7 of it at its cube
       // The tail: one tapered shape, as wide as the ball at its head and coming to a point.
       const n = s.trail.length / 2;
       if (n > 1) {
@@ -271,7 +272,7 @@ export class Fx {
         g.fill();
       }
       // The ball: white with a rim of the crew's colour, stretched along its way at most STRETCH
-      // times, with no shine.
+      // times and narrowing to SHRINK of its width as it nears its cube, with no shine.
       const sp = Math.hypot(vx, vy), st = Math.min(STRETCH, 1 + sp / 28), ang = Math.atan2(vy, vx);
       const rim = clamp(0.2 * d, 1, 2.5);
       g.save();
