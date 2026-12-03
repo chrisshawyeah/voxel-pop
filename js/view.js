@@ -240,17 +240,19 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 // R.camBack says for a sculpture `top` cubes tall reaching `reach` from its axis, `pitch` above level.
 export const cubeAt1 = (fov, aspect, h, top, reach, pitch) =>
   h / (2 * R.camBack(fov, aspect, top, reach, pitch) * Math.tan((fov * Math.PI) / 360));
-// The largest zoom for cubes `cube1` px across at 1 time: where a cube shows ZOOM_CUBE px.
-export const zoomMax = cube1 => clamp(ZOOM_CUBE / Math.max(1e-6, cube1), ZOOM_LEAST, ZOOM_MOST);
-// The window's centre kept inside the 1-time frame at zoom z.
-export const panIn = (pan, z) => clamp(pan, -(0.5 - 0.5 / z), 0.5 - 0.5 / z) + 0; // + 0: never -0
+// The largest zoom for cubes `cube1` px across at 1 time: where a cube shows ZOOM_CUBE px. With no
+// size yet (the stand-in before the 3D stage arrives, js/main.js) it is ZOOM_MOST, as for a stage
+// with no height: a missing size made every lens NaN from the first level's start until a fit.
+export const zoomMax = cube1 => clamp(ZOOM_CUBE / Math.max(1e-6, cube1 || 0), ZOOM_LEAST, ZOOM_MOST);
+// The window's centre kept inside the 1-time frame at zoom z (the middle for no number at all).
+export const panIn = (pan, z) => clamp(pan || 0, -(0.5 - 0.5 / z), 0.5 - 0.5 / z) + 0; // + 0: never -0
 // The point of the 1-time frame (from its middle) shown at stage point (u, v) through the lens.
 export const frameAt = (lens, u, v) => [lens.panX + (u - 0.5) / lens.zoom, lens.panY + (v - 0.5) / lens.zoom];
 // The lens at zoom z (clamped to 1 and `max`, with a hard stop) that shows frame point (fx, fy) at
 // stage point (u, v), as far as the window can stay inside the 1-time frame: a finger's point stays
 // under it, and pulled past an edge the picture stops at the edge.
 export function lensAt(z, fx, fy, u, v, max) {
-  const zoom = clamp(z, 1, Math.max(1, max));
+  const zoom = clamp(z || 1, 1, Math.max(1, max || 1)); // no number at all is 1 time, never NaN
   return { zoom, panX: panIn(fx - (u - 0.5) / zoom, zoom), panY: panIn(fy - (v - 0.5) / zoom, zoom) };
 }
 // Zoomed by k about stage point (u, v): the frame point under it stays under it.

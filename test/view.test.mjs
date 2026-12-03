@@ -599,3 +599,14 @@ test('a pinch holds the view still for as long as any finger is down, and the re
   assert.equal(look.hand, 'ramp');
   assert.ok(Math.abs(rest - V.REST) <= FRAME + 1e-9, `the rest took ${rest} s`);
 });
+
+test('the lens stays a number when the stage has no size yet', () => {
+  // js/main.js sets the lens at every level's start, the first one before the 3D stage (and its
+  // cube size) has arrived: zoomMax(undefined) was NaN, and so was every lens after it until a fit.
+  assert.equal(V.zoomMax(undefined), V.ZOOM_MOST);
+  assert.equal(V.zoomMax(NaN), V.ZOOM_MOST);
+  assert.deepEqual(V.lensAt(1, 0, 0, 0.5, 0.5, V.zoomMax(undefined)), { zoom: 1, panX: 0, panY: 0 });
+  assert.deepEqual(V.lensAt(NaN, NaN, NaN, 0.5, 0.5, NaN), { zoom: 1, panX: 0, panY: 0 });
+  const l = V.zoomAbout(V.lensAt(1, 0, 0, 0.5, 0.5, NaN), 1.25, 0.6, 0.4, V.zoomMax(6));
+  assert.ok(Object.values(l).every(Number.isFinite) && near(l.zoom, 1.25), JSON.stringify(l));
+});
