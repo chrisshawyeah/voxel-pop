@@ -360,7 +360,9 @@ for each layer, which look the same from outside. Levels 1 to 3 are small floati
 teach: the doughnut, the snail and the cocoa mug. The snail opens on purpose with parking and
 unlocking: its shell is packed with more green (the body's colour) and charcoal (the eyes'), so a
 crew member of those colours pops what shows and then waits on its pad for the rest, on one of only
-two pads. The mug has two pads as well; its cocoa shows only from above, three cubes deep, and seals in caramel as yellow as
+two pads. No deal of the snail's crew kept the no-stranding rule for a person using the swap, so its
+crew are written out by hand too (`lines`, four lines of eight crew, with a `solution` and one trap),
+found by a search that moves one crew member or a few cubes at a time. The mug has two pads as well; its cocoa shows only from above, three cubes deep, and seals in caramel as yellow as
 its stripe.
 
 Levels 4 to 20 are seventeen floating sculptures with cages, windows and overhangs (the beehive,
@@ -382,7 +384,7 @@ and along the lines, keeping each change that leaves the level won and closer to
 beehive's, Ferris wheel's and carousel's lines were made this way; the carousel's were then moved
 one crew member or a few cubes at a time until no send strands anyone).
 
-After changing a dealt level's settings (levels 1 to 3), pick a deal for them, then check every level:
+After changing a dealt level's settings (levels 1 and 3), pick a deal for them, then check every level:
 
     node tools/pick-deals.mjs 12            # level 12: prints its new line to copy in
     node tools/pick-deals.mjs 12 --write    # ... and writes it into js/levels.js
