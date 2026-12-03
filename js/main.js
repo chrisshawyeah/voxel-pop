@@ -947,6 +947,7 @@ function teach() {
   if (h._text !== text) { h._text = text; h.innerHTML = text; }
   h.hidden = !text || !$('banner').hidden; // a message ("Level changed. Restarted.") goes first
   hintOn = !h.hidden && !levelsBox.open && document.visibilityState === 'visible' ? now : 0;
+  placeFit();
 }
 
 // ---------- the one thing the player does: send the front of a line up to a pad ----------
@@ -1557,7 +1558,24 @@ function lensFrame(dt) {
   }
   stage.zoom = lens.zoom; stage.panX = lens.panX; stage.panY = lens.panY;
 }
-function showFit() { $('fit').hidden = !V.fitShown(lens.zoom, !!lensEase); }
+function showFit() { $('fit').hidden = !V.fitShown(lens.zoom, !!lensEase); placeFit(); }
+// The fit button stands just above a hint or a message under it (19dec): in the bottom right corner
+// of a phone it covered the end of "Hold a front crew to preview. Tap to send." Measured only when
+// what is under it changes; teach() asks every frame.
+let fitKey = '';
+function placeFit() {
+  const f = $('fit');
+  if (f.hidden) return;
+  const h = $('hint'), b = $('banner');
+  const under = !h.hidden ? h : !b.hidden ? b : null;
+  const key = under ? `${under.id}|${under.textContent}|${innerWidth}x${innerHeight}` : '';
+  if (key === fitKey) return;
+  fitKey = key;
+  f.style.bottom = '';
+  if (!under) return;
+  const s = $('stage').getBoundingClientRect(), u = under.getBoundingClientRect(), r = f.getBoundingClientRect();
+  if (u.right > r.left - 6 && u.bottom > r.top - 6) f.style.bottom = `${Math.round(s.bottom - u.top + 8)}px`;
+}
 // Zoomed by `k` about page point (x, y): the point under it stays under it.
 function zoomAbout(k, x, y) {
   const [u, v] = stageAt(x, y);

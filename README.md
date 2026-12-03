@@ -214,7 +214,8 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   less, so the cubes under the finger keep up. While a pinch's fingers are down the sculpture holds
   still, and a finger left after it turns nothing; its own turn comes back the usual 0.9 s after the
   last one lifts. A round button at the bottom right of the stage ("Show the whole sculpture") eases
-  back out; every level starts with the whole sculpture, and a win eases back to it before the card.
+  back out, standing just above a hint or a message when one would sit under it; every level starts
+  with the whole sculpture, and a win eases back to it before the card.
   On a computer, ctrl and the mouse wheel, or a trackpad pinch, zoom about the pointer, and the + and
   - keys zoom in and out, and 0 shows the whole sculpture. The zoom is the screen's alone: the crew
   aim at the whole sculpture as before (`js/view.js`, the lens; `test/view.test.mjs`).
