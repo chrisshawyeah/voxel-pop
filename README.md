@@ -211,8 +211,9 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
 - Pinch with two fingers to zoom in on the sculpture and move it about: the picture follows the
   fingers, from the whole sculpture up to where a cube shows about 45 px (1.5 to 6.5 times, by the
   sculpture), and never past the sculpture's edges. Zoomed in, a one-finger drag turns it by as much
-  less, so the cubes under the finger keep up. Lifting one finger after a pinch turns nothing until
-  both are up. A round button at the bottom right of the stage ("Show the whole sculpture") eases
+  less, so the cubes under the finger keep up. While a pinch's fingers are down the sculpture holds
+  still, and a finger left after it turns nothing; its own turn comes back the usual 0.9 s after the
+  last one lifts. A round button at the bottom right of the stage ("Show the whole sculpture") eases
   back out; every level starts with the whole sculpture, and a win eases back to it before the card.
   On a computer, ctrl and the mouse wheel, or a trackpad pinch, zoom about the pointer, and the + and
   - keys zoom in and out, and 0 shows the whole sculpture. The zoom is the screen's alone: the crew
