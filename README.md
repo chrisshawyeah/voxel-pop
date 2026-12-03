@@ -275,7 +275,9 @@ December 2nd: "scale the blocks 2.5 instead of 3"): every grown sculpture's `sca
 5/6, never below 1. The jellyfish and hourglass grew on December 3rd (to 1.45 and 1.55, 4,506 and
 4,703 cubes, reaching their bands at that size only with one pad fewer, two each) and were then
 multiplied by 5/6 too (1.21 and 1.29, 2,597 and 2,833 cubes); the submarine and pagoda, levels 12
-and 17, are still at their first size while theirs are tuned. At the earlier atom (2.45, 12,700 cubes) a rules tick takes 0.3 to 0.7 ms on average on a
+and 17, are still at their first size while theirs are tuned. The birdcage, level 11, keeps its size
+but has two pads since December 3rd: on three, the player who reads the forecast won every play (its band is
+44 to 60%); on two it wins 49%. At the earlier atom (2.45, 12,700 cubes) a rules tick takes 0.3 to 0.7 ms on average on a
 desktop, under 3 ms for 95 ticks in 100; the slowest, up to about 6 ms on a busy machine, are the
 ticks where the turning sculpture reaches a new view (one in seven). The sight checks keep each
 cube's answer for the view and the cubes that hid it, and each colour's cubes in aim order for the
