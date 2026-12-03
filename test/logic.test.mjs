@@ -2001,14 +2001,14 @@ test('traps.mjs design reads a flag that comes before the model, and refuses a l
 
 test('traps.mjs design --tune keeps no margin at a band edge of 0 or 100, as tools/pick-deals.mjs does', () => {
   // The atom's deal 15 has three trap moments and a quick greedy look of 0, inside the band [0, 100] a
-  // dealt sculpture has, and level 6, the carousel, two trap moments and a forecast follower who wins
+  // dealt sculpture has, and level 4, the beehive, two trap moments and a forecast follower who wins
   // 100%, inside its follow band of 92-100: a margin of 3 points at the greedy band's edge, or 2 at the
   // follow band's, would count them as misses, and with --steps=0 stop them undone. Tuning is done at
-  // once, and the full checks follow (holds and fire, not quick) and pass. Both strand crew members
-  // (tools/players.mjs strandOf), which tuning counts first: --strands lets them by, as this looks
-  // only at the band edges.
+  // once, and the full checks follow (holds and fire, not quick) and pass. The atom's deal strands crew
+  // members (tools/players.mjs strandOf), which tuning counts first: --strands lets them by, as this
+  // looks only at the band edges.
   const design = args => spawnSync(process.execPath, ['tools/traps.mjs', 'design', ...args, '--tune', '--steps=0', '--strands=1000000'], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' });
-  for (const [args, moments] of [[['atom', '--crew=30,50', '--deal=15'], 3], [['--level=6'], 2]]) {
+  for (const [args, moments] of [[['atom', '--crew=30,50', '--deal=15'], 3], [['--level=4'], 2]]) {
     const r = design(args);
     const out = JSON.parse(r.stdout.trim().split('\n').at(-1));
     assert.equal(r.status, 0, r.stdout + r.stderr);
