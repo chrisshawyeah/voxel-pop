@@ -81,6 +81,7 @@ let stage = {
   update() {}, resize() {}, measure() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {}, renderer: null,
 };
 let stageReady = false;
+const NO_3D = 'This browser cannot draw 3D. Turn on graphics acceleration in its settings, or try another browser, then reload.';
 function loadStage() {
   // Its three files at once: imported one by one, each would wait for the one before it to arrive.
   for (const href of ['js/render.js', 'vendor/three.module.js', 'vendor/three.core.js']) {
@@ -89,7 +90,17 @@ function loadStage() {
     document.head.append(link);
   }
   import('./render.js').then(({ Stage }) => {
-    const real = new Stage($('gl')), wait = stage;
+    let real;
+    try { real = new Stage($('gl')); } catch (e) {
+      // 16dec: a browser that cannot start 3D drawing (WebGL switched off, blocked, or no graphics
+      // driver) throws here. Uncaught, "Building the sculpture" stayed up and the game showed
+      // nothing (GlitchTip, December 2nd, level 1). The player is told what to do instead, and the
+      // error still goes to GlitchTip (js/report.js hears it). tools/no3d-check.mjs checks both.
+      $('loading-words').textContent = NO_3D;
+      setTimeout(() => { throw e; }, 0);
+      return;
+    }
+    const wait = stage;
     if (wait.loaded) real.load(...wait.loaded);
     if (wait.view) real.setView(...wait.view);
     real.onLand = landed;
