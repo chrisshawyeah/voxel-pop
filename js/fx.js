@@ -24,6 +24,7 @@ const SHRINK = 0.7;   // a ball narrows evenly to this much of its width where i
 const TAIL = 4;       // a tail is at most this many cubes of path
 const MAX_RINGS = 80;
 const MAX_SPARKS = 240;
+const SPARK_CUBE = 24; // the sparks where a ball lands are sized from a cube this wide at most (px)
 const HITS_A_FRAME = 2; // landings that throw sparks, at most this many a frame (a big sculpture lands 60 a tick)
 const MAX_FLOATS = 10;
 const MAX_CONFETTI = 360;
@@ -120,7 +121,10 @@ export class Fx {
     const c = this.cube;
     if (c < 10 || this.hitsNow >= HITS_A_FRAME) return;
     this.hitsNow++;
-    this.spark(x, y, color, 2, { speed: 12 * c, up: 5 * c, life: 0.25, size: 0.15 * c }); // size is a radius
+    // Zoomed in, a cube can show 45 to 90 px: the sparks stay the size of a 24 px cube's, so they
+    // never fly far or grow into blobs (19dec).
+    const k = Math.min(c, SPARK_CUBE);
+    this.spark(x, y, color, 2, { speed: 12 * k, up: 5 * k, life: 0.25, size: 0.15 * k }); // size is a radius
   }
 
   // Words or a number floating up from (x, y), in heavy type with an ink edge: "+120" as a crew
@@ -374,7 +378,6 @@ export class Fx {
   }
 }
 
-// A star of `points` points, from radius `outer` to `inner`, as the current path.
 // Cuts a tail's points (x, y pairs, oldest first) to at most `len` px of path, moving its oldest
 // kept point part of the way along.
 function cutTrail(tr, len) {
@@ -391,6 +394,7 @@ function cutTrail(tr, len) {
   }
 }
 
+// A star of `points` points, from radius `outer` to `inner`, as the current path.
 function starPath(g, points, outer, inner) {
   g.beginPath();
   for (let k = 0; k < points * 2; k++) {

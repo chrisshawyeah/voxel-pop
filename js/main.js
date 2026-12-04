@@ -1201,7 +1201,8 @@ function win() {
   store.set(SAVE_KEY, current + 1); // a page stopped during the confetti comes back on the next level
   sound.win();
   const card = () => sayWon(`${LEVELS[current].name} popped!${clean ? ' Clean clear' : ''}`, stars, newBest);
-  if (zoomed && !calm()) { const g0 = gen; setTimeout(() => { if (g0 === gen) card(); }, 300); }
+  const late = zoomed && !calm() ? 300 : 0; // zoomed in, the card waits for the ease out, and the next level as long
+  if (late) { const g0 = gen; setTimeout(() => { if (g0 === gen) card(); }, late); }
   else card();
   // With every level showing, the next level waits for the page to close, so the tiles and Restart
   // stay on the level just won; a tile or Restart picked there starts its own level instead (gen).
@@ -1211,7 +1212,7 @@ function win() {
     if (levelsBox.open) levelsBox.addEventListener('close', next, { once: true });
     else start(current + 1);
   };
-  setTimeout(next, NEXT_AFTER);
+  setTimeout(next, NEXT_AFTER + late);
 }
 
 // The ending stays, with confetti now and then, until a tap starts level 1. It says "All 20
@@ -1284,7 +1285,7 @@ window.addEventListener('click', e => {
     return;
   }
   if (state !== 'jam' && state !== 'done') return;
-  if (e.target instanceof Element && e.target.closest('.top, #levels')) return;
+  if (e.target instanceof Element && e.target.closest('.top, #levels, #fit')) return; // the fit button only zooms out, never undoes
   if (state === 'jam' && e.target instanceof Element && (e.target.closest('#power') || (armed === 'lift' && padEls.some((p, i) => st.slots[i] && p.contains(e.target))) || (armed === 'swap' && e.target.closest('#queues')))) return; // the power-up, and the taken pad or the line it asks for
   if (state === 'jam' && e.target instanceof Element && e.target.closest('#queues .rear')) return;
   if (e.target === $('gl') && dragged > 8) return; // turning the sculpture is not a tap
@@ -1556,6 +1557,10 @@ function lensFrame(dt) {
     if (lensEase.t >= lensEase.ms) lensEase = null;
     putLens(l);
   }
+  // The most zoom shrank under it (the phone turned, the window or the camera's height changed): the
+  // zoom comes down to it about the middle of the window at once, so the next pinch or key starts there.
+  const most = zoomMost();
+  if (!lensEase && lens.zoom > most + 1e-9) { const [fx, fy] = V.frameAt(lens, 0.5, 0.5); putLens(V.lensAt(most, fx, fy, 0.5, 0.5, most)); }
   stage.zoom = lens.zoom; stage.panX = lens.panX; stage.panY = lens.panY;
 }
 function showFit() { $('fit').hidden = !V.fitShown(lens.zoom, !!lensEase); placeFit(); }
@@ -1586,7 +1591,7 @@ $('fit').addEventListener('click', () => fitLens(V.FIT_MS));
 
 {
   const cv = $('gl');
-  const fingers = new Map(); // pointer id -> { x, y }, every finger (or mouse button) down on the stage
+  const fingers = new Map(); // pointer id -> { x, y, type }, every finger (or mouse button) down on the stage
   let finger = null, lastX = 0, lastY = 0, lastT = 0, vy = 0, vp = 0;
   let pinch = null;  // { d0, z0, fx, fy }: the spread and zoom it went from, and the frame point between the fingers
   let after = false; // a pinch ended: nothing turns until every finger is up
@@ -1596,11 +1601,13 @@ $('fit').addEventListener('click', () => fitLens(V.FIT_MS));
   const pinchFrom = () => {
     const { d, mx, my } = two();
     const [fx, fy] = V.frameAt(lens, ...stageAt(mx, my, cv.getBoundingClientRect()));
-    pinch = { d0: Math.max(1, d), z0: lens.zoom, fx, fy };
+    pinch = { d0: Math.max(1, d), z0: lens.zoom, fx, fy, seen: { ...lens } };
   };
   cv.addEventListener('pointerdown', e => {
     sound.unlock();
-    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // A mouse and a touch together are not a pinch: only pointers of the first one's kind count.
+    if (fingers.size && fingers.values().next().value.type !== e.pointerType) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
     cv.setPointerCapture(e.pointerId);
     if (fingers.size === 2) {
       // The drag stops where it is, with no fling, and the pinch starts. A pinch is never a tap. The
@@ -1628,6 +1635,10 @@ $('fit').addEventListener('click', () => fitLens(V.FIT_MS));
     if (!f) return;
     f.x = e.clientX; f.y = e.clientY;
     if (pinch && fingers.size >= 2) {
+      // Something else moved the picture under the fingers (a win easing back to the whole sculpture,
+      // a restart): the pinch takes up from the picture as it is now, and waits while an ease runs.
+      const was = pinch.seen;
+      if (lensEase || lens.zoom !== was.zoom || lens.panX !== was.panX || lens.panY !== was.panY) { pinchFrom(); if (lensEase) return; }
       const { d, mx, my } = two(), [u, v] = stageAt(mx, my, cv.getBoundingClientRect());
       const z = (pinch.z0 * d) / pinch.d0, l = V.lensAt(z, pinch.fx, pinch.fy, u, v, zoomMost());
       // Stopped at an end or an edge, the pinch takes up from there, so the fingers coming back move
@@ -1635,6 +1646,7 @@ $('fit').addEventListener('click', () => fitLens(V.FIT_MS));
       if (l.zoom !== z) { pinch.d0 = Math.max(1, d); pinch.z0 = l.zoom; }
       [pinch.fx, pinch.fy] = V.frameAt(l, u, v);
       putLens(l);
+      pinch.seen = { ...lens };
       return;
     }
     if (e.pointerId !== finger || look.hand !== 'drag') return; // let go as every level opened over it (openLevels)
@@ -1675,6 +1687,16 @@ $('fit').addEventListener('click', () => fitLens(V.FIT_MS));
   cv.addEventListener('pointerup', end);
   cv.addEventListener('pointercancel', end);
   cv.addEventListener('lostpointercapture', end);
+  // The page lost the focus or went out of sight with fingers down: their lifts may never come, so
+  // every finger is forgotten and the view let go, still (a lift lost here made the next single touch
+  // a pinch).
+  const forget = () => {
+    if (!fingers.size) return;
+    fingers.clear(); pinch = null; after = false; finger = null;
+    if (look.hand === 'drag' || look.hand === 'hold') V.letGo(look, 0, 0);
+  };
+  window.addEventListener('blur', forget);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') forget(); });
   // Desktop: ctrl + wheel (and a trackpad's pinch, which comes as one) zooms about the pointer.
   cv.addEventListener('wheel', e => {
     if (!e.ctrlKey) return;
