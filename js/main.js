@@ -1006,9 +1006,10 @@ function undo() {
   sound.unlock();
   const home = st.home; // the height the player left the camera at, kept through the undo (V.keepView)
   att.undo(); // counts it: a win after this is not a clean clear
-  gen++; bursts.clear();
+  gen++;
   state = 'play'; jamClock = 0; winClock = 0; clock = 0;
   st = att.board;
+  bursts.clear(); // the shots in the air are gone with the board they flew at
   V.keepView(look, att, home); // the board from before the send keeps the view on the screen now
   say('', 0);
   saveAttempt();
