@@ -443,6 +443,7 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .levels .lv .nm { font-size: 13px; font-weight: 800; line-height: 1.15; text-align: center; color: var(--ink-soft); overflow-wrap: anywhere; }
 .levels .lv .stars { display: flex; gap: 1px; }
 .levels .lv .stars svg { width: 15px; height: 15px; stroke-width: 1.8; stroke-linejoin: round; }
+.levels .lv .tries { font-size: 11px; font-weight: 800; line-height: 1.1; text-align: center; color: var(--ink-soft); } /* your tries (js/tries.js short()) */
 .levels .lv .stars svg.on { fill: #ffc531; stroke: #a8740a; }
 .levels .lv .stars svg.off { fill: #e6e8f2; stroke: #6b7194; }
 .levels .lv[aria-current] { background: #fff; border: 2.5px solid var(--ink); }

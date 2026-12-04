@@ -14,7 +14,8 @@ import { pixels, facePixels } from '../tools/sight.mjs';
 import { checkTraps, findTraps } from '../tools/traps.mjs';
 import { LEVELS, buildLevel, dealLevel, levelPrint, levelShape, rng } from '../js/levels.js';
 import { MODELS } from '../js/models.js';
-import { plan, greedy, greedyCheck, hastyCheck, hastyGreedy, lineHolds, playLine, onClock, earlyParks, forecastFirst, backtrack, forecastCheck, hastyForecastCheck, backtrackCheck, powerCheck, curveChecks, firingTime, curveMisses, GAPS, LAND, GREEDY_PLAYS, PARK_MIN } from '../tools/players.mjs';
+import { plan, greedy, greedyCheck, hastyCheck, hastyGreedy, lineHolds, playLine, onClock, earlyParks, forecastFirst, backtrack, forecastCheck, hastyForecastCheck, backtrackCheck, powerCheck, curveChecks, firingTime, curveMisses, GAPS, LAND, GREEDY_PLAYS, PARK_MIN,
+  humanMisses } from '../tools/players.mjs';
 
 const at = (m, x, y, z) => x + m.sx * (y + m.sy * z);
 const solid = (n, color = 1) => ({ sx: n, sy: n, sz: n, cells: new Uint8Array(n * n * n).fill(color), palette: ['#f00', '#0f0', '#00f'] });
@@ -1097,7 +1098,8 @@ test('the stand-in stage answers everything the game asks of the stage before it
 test('no lens: a finger on the sculpture turns it and aims nobody, so the crew hit the cube nearest the front (4dec)', async () => {
   const render = readFileSync(new URL('../js/render.js', import.meta.url), 'utf8');
   assert.doesNotMatch(render, /lensAt|drawLens|aimOf|LENS_/, 'the stage draws no lens');
-  assert.doesNotMatch(mainSrc, /lensAt|hideLens|aimOf|setAims|aimFinger|AIM_UNIT/, 'the game keeps no finger to aim with and asks for no lens');
+  // The pinch's zoom lens (js/view.js, V.lensAt, 19dec) frames the view; it aims nobody.
+  assert.doesNotMatch(mainSrc, /(?<!V\.)lensAt|hideLens|aimOf|setAims|aimFinger|AIM_UNIT/, 'the game keeps no finger to aim with and asks for no lens');
   // viewBeforeTick() from js/main.js and V.keepView(), on a board an attempt saved with the lens left
   // aimed low: held, the board takes the view on the screen with no aim, and the crew hit the front
   // cube again.
@@ -1172,6 +1174,7 @@ test('every level on one page: the level name opens it, a tile per level with it
     const els = {};
     new Function('$', 'LEVELS', 'bestStars', 'kept', 'store', 'current', 'state', `
       const ATTEMPT_KEY = n => \`crumble-crew.attempt.\${n + 1}\`, printOf = n => \`print \${n}\`, renderMoreGames = () => {};
+      const tries = { summary: () => null, short: () => '' }; // nobody has tried a level yet (js/tries.js)
       ${mainPart('STAR_SVG')}
       ${mainPart('starRow')}
       ${mainPart('halfPlayed')}
@@ -1219,7 +1222,7 @@ test('a tile starts its level as the arrows do, the one being played goes on, an
   assert.deepEqual(pick(2, 'won')(2), { starts: [[2]], closed: 1 }, 'a level just won starts again');
   assert.deepEqual(pick(19, 'done')(0), { starts: [[0]], closed: 1 }, 'from the ending, any level');
   assert.match(mainSrc, /^\$\('restart'\)\.addEventListener\('click', \(\) => \{ closeLevels\(\); start\(current, true\); \}\);$/m, 'Restart: the level again from scratch');
-  assert.match(mainSrc, /e\.target\.closest\('\.top, #levels'\)\) return;/, 'out of room or at the ending, a tap on the page is not the tap that undoes or starts level 1');
+  assert.match(mainSrc, /e\.target\.closest\('\.top, #levels(, #[\w-]+)*'\)\) return;/, 'out of room or at the ending, a tap on the page is not the tap that undoes or starts level 1');
   assert.match(mainSrc, /if \(state === 'play' && stageReady && !levelsBox\.open\) tick\(dt\);/, 'the rules wait while the page is open');
   // Every tile and button on the page is at least 44 px each way (the tiles are as wide as a
   // quarter of a phone 390 px wide, less the gaps: 85 px).
@@ -1272,6 +1275,9 @@ test('a win with every level showing: the next level waits for the page to close
       };
       const R = { Attempt: class {} }, buildLevel = () => ({ board: { columns: [] } }), savedAttempt = () => null, saveAttempt = noop, syncAddress = noop;
       const lessonBreak = noop, showBoard = noop, lookAtBoard = noop, say = noop, showPower = noop;
+      const tries = { begin: noop, restart: noop, won: noop, jam: noop }, printOf = n => 'print ' + n; // the tries kept (js/tries.js)
+      const lens = { zoom: 1, panX: 0, panY: 0 }, fitLens = noop, setLens = noop; // the pinch's lens (19dec)
+      const bursts = new Set(); // the cubes that burst into chips (19dec), cleared as a level starts
       let armed = null; // the power-up's button (win() puts an armed one away)
       const reloadAt = n => { state = 'gone'; env.starts.push([n, 'reload']); return true; };
       // start() from js/main.js; a level it really starts (gen moves on) is noted.
@@ -1319,6 +1325,7 @@ test('a lesson covered by every level does not count as seen: it stops counting 
       const learn = what => { taught |= what; env.learned |= what; };
       const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
       const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, loadNewBuildWhenFree = () => {}, sound = { unlock() {} }, look = {};
+      const placeFit = () => {}; // the fit button kept clear of the hint (19dec)
       ${mainPart('countHint')}
       ${mainPart('teach')}
       ${mainPart('openLevels')}
@@ -1359,6 +1366,7 @@ test('the parking lesson counts no sleep from the page: not while it shows, nor 
       const learn = what => { taught |= what; };
       const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
       const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, loadNewBuildWhenFree = () => {}, sound = { unlock() {} }, look = {};
+      const placeFit = () => {}; // the fit button kept clear of the hint (19dec)
       ${mainPart('countHint')}
       ${mainPart('teach')}
       ${mainPart('openLevels')}
@@ -1393,6 +1401,10 @@ test('a finger on the sculpture as every level opens over it turns nothing behin
     let dragged = 0, state = 'play', holdTimer = 0, levelsAt = 0;
     const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
     const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, teach = () => {};
+    // The pinch's lens (19dec): two fingers zoom it; one finger, as here, only turns the sculpture.
+    const window = { addEventListener() {} }, document = { addEventListener() {}, visibilityState: 'visible' }, lens = { zoom: 1, panX: 0, panY: 0 }, stageAt = (x, y) => [x / 390, y / 844];
+    const zoomMost = () => 6.5, putLens = l => Object.assign(lens, l), showFit = () => {}, fitLens = () => {};
+    let lensEase = null;
     ${mainPart('openLevels')}
     ${mainSrc.slice(at, mainSrc.indexOf('\n}\n', at))}
     return { look, openLevels };
@@ -1464,9 +1476,11 @@ test('a new version does not load while every level shows: the page is in use (6
 
 test('under every level nothing moves or is drawn, and no confetti piles up behind it (6dec)', () => {
   // frame() and ending() from js/main.js on a stand-in page.
-  const env = { done: [], open: true, parties: 0 };
+  const env = { done: [], open: true, parties: 0, played: [] };
   const frame = new Function('env', `
-    let last = 0, lastWall = Date.now(), state = 'play';
+    let last = 0, prevFrame = 0, lastWall = Date.now(), state = 'play';
+    const document = { visibilityState: 'visible' }, tries = { tick: ms => env.played.push(ms) }; // play time (js/tries.js)
+    const lensFrame = () => {}; // the pinch's lens eases back to the whole sculpture (19dec)
     const AWAY_MS = 1e9, stageReady = true, reopened = () => {}, requestAnimationFrame = () => {};
     const levelsBox = { get open() { return env.open; } };
     const tick = () => env.done.push('tick'), showView = () => env.done.push('view');
@@ -1479,6 +1493,7 @@ test('under every level nothing moves or is drawn, and no confetti piles up behi
   assert.deepEqual(env.done, [], 'the page open: no flick, no tick, no view, no drawing');
   env.open = false; frame(32);
   assert.deepEqual(env.done, ['hand', 'tick', 'view', 'stage', 'fx'], 'the page shut: the game goes on, a flick first');
+  assert.deepEqual(env.played, [16], 'play time counts only the frame with the page shut');
   const ending = new Function('env', `
     let state = 'play', clearedMask = 0, allCleared = 0, cleanMask = 0, partyTimer = 0;
     const gen = 1, ALL = 3, DONE_KEY = 'd', CLEARED_KEY = 'c', SAVE_KEY = 's', LEVELS = [{}, {}];
@@ -1915,6 +1930,17 @@ for (let n = 0; n < LEVELS.length; n++) {
     const own = curveMisses(LEVELS, measured).filter(x => x.n === n && x.k === n).map(x => x.text);
     assert.deepEqual(own, [], own.join('; '));
     assert.ok(back.rate >= fc.rate, 'undo never makes the forecast follower worse');
+    // A person (tools/players.mjs human): the median tries with the power-up inside the level's
+    // `tries`, and on a level built around it, rarely a win without it (`unaided`).
+    const { human, unaided, strands } = m;
+    console.log(`  L${n + 1} ${def.name}: a person using the ${def.power} wins ${human.rate}% within 10 tries, ${human.first}% on the first, median ${human.tries ?? 'over 10'} tries (band ${def.tries.join('-')}), ${human.undos ?? '-'} undos; never using it ${unaided.rate}%${def.unaided ? ` (band ${def.unaided.join('-')}%)` : ''}, median ${unaided.tries ?? 'over 10'} tries; strands: line ${strands.line.length}, solution ${strands.solution.length}, greedy ${strands.greedy}, person ${strands.human}+${strands.unaided}`);
+    const people = humanMisses(def, human, unaided).text;
+    assert.deepEqual(people, [], people.join('; '));
+    // The no-stranding rule (tools/players.mjs strandOf): no send in any of these plays leaves a crew
+    // member waiting after more than three quarters of its count showed.
+    assert.deepEqual(strands.line, [], 'the planning player\'s line strands a crew member');
+    assert.deepEqual(strands.solution, [], 'the solution strands a crew member');
+    assert.equal(strands.greedy + strands.human + strands.unaided, 0, `sends strand a crew member: ${strands.greedy} in the greedy plays, ${strands.human + strands.unaided} in a person's`);
   });
 }
 
@@ -1989,12 +2015,14 @@ test('traps.mjs design reads a flag that comes before the model, and refuses a l
 
 test('traps.mjs design --tune keeps no margin at a band edge of 0 or 100, as tools/pick-deals.mjs does', () => {
   // The atom's deal 15 has three trap moments and a quick greedy look of 0, inside the band [0, 100] a
-  // dealt sculpture has, and level 6, the carousel, two trap moments and a forecast follower who wins
+  // dealt sculpture has, and level 4, the beehive, two trap moments and a forecast follower who wins
   // 100%, inside its follow band of 92-100: a margin of 3 points at the greedy band's edge, or 2 at the
   // follow band's, would count them as misses, and with --steps=0 stop them undone. Tuning is done at
-  // once, and the full checks follow (holds and fire, not quick) and pass.
-  const design = args => spawnSync(process.execPath, ['tools/traps.mjs', 'design', ...args, '--tune', '--steps=0'], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' });
-  for (const [args, moments] of [[['atom', '--crew=30,50', '--deal=15'], 3], [['--level=6'], 2]]) {
+  // once, and the full checks follow (holds and fire, not quick) and pass. The atom's deal strands crew
+  // members (tools/players.mjs strandOf), which tuning counts first: --strands lets them by, as this
+  // looks only at the band edges.
+  const design = args => spawnSync(process.execPath, ['tools/traps.mjs', 'design', ...args, '--tune', '--steps=0', '--strands=1000000'], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' });
+  for (const [args, moments] of [[['atom', '--crew=30,50', '--deal=15'], 3], [['--level=4'], 2]]) {
     const r = design(args);
     const out = JSON.parse(r.stdout.trim().split('\n').at(-1));
     assert.equal(r.status, 0, r.stdout + r.stderr);

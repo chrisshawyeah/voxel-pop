@@ -46,6 +46,7 @@ function page(att, look, state) {
     const showReach = () => {}, teach = () => {}, announce = () => {}, crewName = () => '', flyFrom = () => {}, arc = () => {};
     let armed = null;
     const document = { activeElement: null }, countHint = () => {}, learn = () => {}, LESSON_MS = 2500, PARK = 2;
+    const tries = { power() {}, send() {}, undo() {}, jam() {} }; // the tries kept (js/tries.js)
     ${mainPart('powerRescues')}
     ${mainPart('stuck')}
     ${mainPart('showPower')}

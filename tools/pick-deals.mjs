@@ -19,7 +19,10 @@
 //     now (tools/players.mjs curveMisses: at most 20 points easier than the level before, the
 //     median undos at most 4 over the level before's and at most 1 under);
 //   - on a level with `opening: 'park'`, most greedy plays (PARK_MIN %) park a crew member in
-//     their first three sends.
+//     their first three sends;
+//   - no send strands a crew member (tools/players.mjs strandOf), in the greedy plays, in a
+//     person's (tools/players.mjs human) or along the planning player's line, and a person's
+//     median tries fit the level's `tries` (and `unaided`, humanMisses).
 // When no deal passes everything it keeps the one that misses least and says what it misses.
 // Deals with more than 30 crew are skipped. It prints one line per level and at the end the level
 // lines to copy into js/levels.js; --write writes them there, for one level or all of them. Picking
@@ -30,7 +33,8 @@ import { spawn } from 'node:child_process';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { LEVELS, dealLevel, buildLevel, rng } from '../js/levels.js';
-import { greedyRate, greedyCheck, hastyCheck, forecastCheck, backtrackCheck, curveChecks, forecastFirst, measure, lineHolds, earlyParks, plan, firingTime, curveMisses, PARK_MIN } from './players.mjs';
+import { greedyRate, greedyMeasure, hastyCheck, forecastCheck, backtrackCheck, curveChecks, forecastFirst, measure, lineHolds, earlyParks, plan, firingTime, curveMisses, PARK_MIN,
+  humanMeasure, humanMisses, lineStrands } from './players.mjs';
 
 const args = process.argv.slice(2);
 const write = args.includes('--write');
@@ -79,6 +83,7 @@ function pick(n) {
   let near = null; // misses something, by the least so far
   let big = 0;     // deals skipped for having more than 30 crew
   let easy = 0;    // deals skipped because rushing never loses (the hasty greedy player wins them all)
+  let strandy = 0; // deals skipped because a send strands a crew member
   let listed = 0;  // deals printed by --list
   const park = def0.opening === 'park';
   const t0 = Date.now();
@@ -98,11 +103,14 @@ function pick(n) {
       if (p.win !== true || !p.holds) continue;
       if (firingTime(L.board, p.line) > 30) continue;
       if (park && earlyParks(L.board) < PARK_MIN) continue;
-      const rate = greedyCheck(L.board);
+      const gm = greedyMeasure(L.board), rate = gm.rate;
+      const hu = humanMeasure(L.board, { power: true }), hn = humanMeasure(L.board, { power: false });
+      if (gm.strands + hu.strands + hn.strands + lineStrands(L.board, p.line).length) { strandy++; continue; }
+      const people = humanMisses(def0, hu, hn).miss;
       const hasty = hastyCheck(L.board);
       if (hasty > rate + 10 || (n >= 1 && hasty >= 100)) { easy += hasty >= 100; continue; }
       const fc = forecastCheck(L.board).rate;
-      const miss = { greedy: off(rate, def0.greedy), fc: off(fc, def0.follow) };
+      const miss = { greedy: off(rate, def0.greedy), fc: off(fc, def0.follow) + people };
       if (near && !list && miss.greedy + miss.fc >= near.miss) continue; // the slowest measure only for a real contender
       const back = backtrackCheck(L.board);
       m[n] = { fc, undos: back.undos };
@@ -111,7 +119,7 @@ function pick(n) {
       const total = miss.greedy + miss.fc + undoOff + 5 * curve.filter(x => x.k !== x.n).length; // a step against a neighbour counts 5
       const found = { mix, flip, deal, rate, hasty, fc, undos: back.undos, crew: L.shooters, boards: p.boards, misses: curve.map(x => x.text), off: miss.greedy };
       if (list) { if (!miss.greedy) { listed++; console.error(say({ n, ...found, ms: Date.now() - t0 })); } continue; }
-      if (!miss.greedy && !curve.length) {
+      if (!miss.greedy && !curve.length && !people) {
         if (safe(rate) && snug(fc)) return done(found);
         if (!best) best = found;
         continue;
@@ -121,14 +129,14 @@ function pick(n) {
   }
   if (listed) return done({ listed }); // --list: the deals are printed above, none is picked
   if (best || near) return done(best || near);
-  const why = (big ? `, ${big} deals skipped for more than 30 crew (use bigger crew)` : '') + (easy ? `, ${easy} skipped as too easy (rushing always won)` : '');
+  const why = (big ? `, ${big} deals skipped for more than 30 crew (use bigger crew)` : '') + (easy ? `, ${easy} skipped as too easy (rushing always won)` : '') + (strandy ? `, ${strandy} skipped for stranding a crew member` : '');
   return { n, error: `no deal the planning player wins with a line that holds when sends overlap${park ? ' (and that opens with a parked crew member)' : ''}${why}`, ms: Date.now() - t0 };
 }
 
 const lineOf = (def, p) => {
   const keys = { ...def, mix: p.mix, flip: p.flip, deal: p.deal };
   const v = x => (Array.isArray(x) ? `[${x.join(', ')}]` : typeof x === 'string' ? `'${x}'` : x);
-  const names = ['name', 'model', 'cols', 'pads', 'crew', 'hidden', 'mix', 'flip', 'greedy', 'follow', 'undos', ...(keys.opening ? ['opening'] : []), 'deal'];
+  const names = ['name', 'model', 'scale', 'power', 'cols', 'pads', 'crew', 'hidden', 'mix', 'flip', 'greedy', 'follow', 'undos', 'tries', ...(keys.opening ? ['opening'] : []), 'deal'];
   return `  { ${names.map(k => `${k}: ${v(keys[k] ?? 0)}`).join(', ')} },`;
 };
 

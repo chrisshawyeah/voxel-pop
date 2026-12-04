@@ -147,6 +147,18 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   trade places in arcs. With reduced motion set on the phone, the words and sounds stay and the
   moves go.
 - The speaker at the top right turns sound and the buzz on or off; the choice is remembered.
+- Every attempt at a level is kept on the device (`crumble-crew.tries`, `js/tries.js`): its sends in
+  order, its undos, the power-up, each time out of room, a win or not, and the time played (only
+  with the level on the screen). A win records the tries it took: the times out of room (not counting
+  one the power-up got it out of, as the person counts), and each attempt started again with none,
+  since the level's last win, plus one. `summary()` gives each
+  level's "your tries" in a few words ("Won on try 2 in 3:10; before: 1"), for the level page.
+  Once an attempt ends it is sent, with nothing about the player (no name, address or time of
+  day), to GlitchTip's plays-only project `blockers-plays` through the same door as the error
+  reports; the job that turns the game's errors into Work items reads only the error project. A
+  play that cannot be sent waits on the device. `node tools/tries.mjs fetch > plays.json` reads
+  them back (`PLAYS_SSH` says how to reach the monitoring server) and `node tools/tries.mjs compare
+  plays.json` sets each level's tries, time, sends and first send beside the person's forecast.
 - "All 20 cleared" shows the moment every level has been won since the last time it said so,
   whichever level was the last one missing (`crumble-crew.cleared-levels` keeps one bit per
   level, and the game keeps it in memory too, so it works for a visit with storage blocked).
@@ -245,6 +257,7 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | The rules: what can be hit, what the camera sees, which cube a shot takes, when you are out of room | `js/logic.js` |
 | What a win, a clean clear, a loss and the ending do, shot speed | `js/main.js` (`FIRE_GAP`, from `TICK_RATE` in `js/logic.js`, `LAND`, `NEXT_AFTER`, `win()`, `ending()`, `jam()`, `tick()`); how long a shot flies is `FLIGHT` in `js/logic.js` |
 | The 4x speed-up: when, and how fast | `pace()` and `FAST` in `js/logic.js` (the game and the timed test players both ask it before every tick) |
+| Your tries: what each attempt keeps, the "your tries" words, where plays are sent | `js/tries.js` (`Tries`, `summary()`, `postPlay()`); its hooks in `js/main.js` (`tries.`); `tools/tries.mjs` reads them back and compares them with the person's forecast |
 | Undo, the undo count, and the attempt kept in storage | `Attempt` in `js/logic.js` (a copy of the board before each send; `save()` and `restore()`); `undo()`, `saveAttempt()`, `savedAttempt()` in `js/main.js`. Change `RULES` in `js/logic.js` when a rules change makes old saves wrong |
 | Ready and covered fronts, asleep crew, the forecast marks and words, press and hold, the progress bar | `showReach()`, `forecastFor()`, `frontEvents()`, `inspect()` and `progress()` in `js/main.js` (`HOLD_MS`; `marksShown()`: levels up to `TEACH_UNTIL` always, the rest until the first hold); the forecast itself, strands and all, is `forecast()` and `fates()` in `js/logic.js`; their look in `css/game.css` |
 | The line preview, the lessons, the star | `preview()`, `teach()` and `showStar()` in `js/main.js` |
@@ -274,12 +287,16 @@ To see the animations frame by frame at a phone's size, and how long a frame tak
 every pad firing, by file.
 
 The sculptures grow with the levels: the teaching levels keep their size (364 to 959 cubes), then
-from about 1,100 cubes on level 4 to 12,700 on the atom, level 20 (`scale` from 1 to 2.45), with
-the crew's numbers grown to match. The jellyfish (4,506 cubes) and hourglass (4,703) reached their
-bands at the bigger size only with one pad fewer, two each. The submarine, level 12, is grown to
-1.21 (2,420 cubes, five sixths of its planned 1.45, the size Chris asked for on December 2nd), on its
-three pads, with its crew mended by hand where the greedy plays stranded an orange; the pagoda,
-level 17, is still at its first size while it is tuned. On the atom a rules tick takes 0.3 to 0.7 ms on average on a
+from about 1,100 cubes on level 4 to 7,500 on the atom, level 20 (`scale` from 1 to 2.04), with
+the crew's numbers grown to match. The cubes draw about a fifth bigger than they did at first (Chris,
+December 2nd: "scale the blocks 2.5 instead of 3"): every grown sculpture's `scale` was multiplied by
+5/6, never below 1. The jellyfish and hourglass grew on December 3rd (to 1.45 and 1.55, 4,506 and
+4,703 cubes, reaching their bands at that size only with one pad fewer, two each) and were then
+multiplied by 5/6 too (1.21 and 1.29, 2,597 and 2,833 cubes); the submarine, level 12, was grown on
+December 3rd to 1.21 (2,420 cubes, five sixths of its planned 1.45), on its three pads, with its crew
+mended by hand where the greedy plays stranded an orange; the pagoda, level 17, keeps its first size. The birdcage, level 11, keeps its size
+but has two pads since December 3rd: on three, the player who reads the forecast won every play (its band is
+44 to 60%); on two it wins 49%. At the earlier atom (2.45, 12,700 cubes) a rules tick takes 0.3 to 0.7 ms on average on a
 desktop, under 3 ms for 95 ticks in 100; the slowest, up to about 6 ms on a busy machine, are the
 ticks where the turning sculpture reaches a new view (one in seven). The sight checks keep each
 cube's answer for the view and the cubes that hid it, and each colour's cubes in aim order for the
@@ -332,9 +349,37 @@ before it, except a level whose band sits wholly above the one before (the breat
 undos stay at most 3 up to level 12 and at most 6 after, and from one level to the next rise by at
 most 4 and fall by at most 1 (the breather left out). The median jumps from 0 to a level's full
 depth once the follower wins less than half the time, which is why one level may rise by 3 at once
-(the space station, level 15, at 3; then 3, 4, 4 and 6). The hourglass, which needs about 2 undos at
-its bigger size, comes before it, as level 14.
+(the space station, level 15, at 3; then 3, 4, 4 and 6). The hourglass, which needed about 2 undos at
+its bigger size, comes before it, as level 14; with its crew written out again (December 3rd) the
+follower with undo and the pad wins it without undoing.
 `curveMisses()` in `tools/players.mjs` checks it all; the tests and the deal picker both use it.
+
+Beside the curve, a *person* (`human` in `tools/players.mjs`), the test player most like someone
+playing on a phone. It sees only what the screen shows: the fronts and their numbers, the crew on the
+pads, and the cubes of each colour on the outside of the turning sculpture, never what is inside and
+never the forecast. It guesses how many of a colour show about 15% off (a log-normal guess), so 70
+against a crew member of 100 it judges right nearly always and 70 against 80 wrong about one time
+in five. It sends the front whose colour looks most likely to cover what it carries; out of room it
+uses the level's power-up (an extra pad, or a lift of the crew member with most left; a swap when no
+front looks ready and the one behind would); out of room again, that try has failed, and it undoes
+back to the send it blames, the earliest-sent of the crew stuck on the pads, and learns that send
+loses from there. It remembers like a person: it gets the order of its sends right with chance 0.9
+for each send since, and recalls each lesson with chance 0.8 when it is back at that board. It gives
+up after ten failed tries. Each level's `tries` is the median tries it may need using the power-up
+(1 up to level 8 and on the lantern, 1 to 2 for 9 to 13, 1 to 3 for 14 to 20), and on a
+hard level (14 to 18 and 20) it may win at most `unaided` (0 to 15%) of its plays within the ten
+tries without it, while the planning player still wins without it. `humanMisses()` checks both.
+
+No level strands a crew member on a few hidden cubes (Work item 14nov). When a crew member is sent,
+what shows of its colour is the cubes of that colour on the outside that no shot has taken, less
+what the crew of that colour already on the pads hold. If that is more than three quarters of what
+it carries, it must finish: once the pads stop it is not waiting on its pad. So a crew member that
+is left waiting showed at most three quarters of its count, a shortfall a person counting about 15%
+off sees coming; one that showed more is never stranded on the last few cubes hidden behind others.
+`strandOf()` in `tools/players.mjs` judges a send, and the level tests want no strand in any
+greedy play, any of a person's plays (with and without the power-up), along the planning player's
+line or along the solution. `tools/traps.mjs design --tune` puts the strand count first, ahead of
+every band, and mends a strand it met by moving shots between two crew members of that colour.
 
 Since a crew member can hit its colour from any side, a colour all on the outside never makes
 anyone wait; the waiting comes from colours hidden inside. So every sculpture past level 1 has
@@ -343,7 +388,9 @@ for each layer, which look the same from outside. Levels 1 to 3 are small floati
 teach: the doughnut, the snail and the cocoa mug. The snail opens on purpose with parking and
 unlocking: its shell is packed with more green (the body's colour) and charcoal (the eyes'), so a
 crew member of those colours pops what shows and then waits on its pad for the rest, on one of only
-two pads. The mug has two pads as well; its cocoa shows only from above, three cubes deep, and seals in caramel as yellow as
+two pads. No deal of the snail's crew kept the no-stranding rule for a person using the swap, so its
+crew are written out by hand too (`lines`, four lines of eight crew, with a `solution` and one trap),
+found by a search that moves one crew member or a few cubes at a time. The mug has two pads as well; its cocoa shows only from above, three cubes deep, and seals in caramel as yellow as
 its stripe.
 
 Levels 4 to 20 are seventeen floating sculptures with cages, windows and overhangs (the beehive,
@@ -362,9 +409,10 @@ deals a sculpture over and over and prints, as lines to copy in, each deal with 
 moments whose winning line holds and fires within 30 seconds, with its measures. When no deal has
 a trap, `node tools/traps.mjs design <sculpture> --deal=N` starts from one and moves crew between
 and along the lines, keeping each change that leaves the level won and closer to a trap (the
-beehive's, Ferris wheel's and carousel's lines were made this way).
+beehive's, Ferris wheel's and carousel's lines were made this way; the carousel's were then moved
+one crew member or a few cubes at a time until no send strands anyone).
 
-After changing a dealt level's settings (levels 1 to 3), pick a deal for them, then check every level:
+After changing a dealt level's settings (levels 1 and 3), pick a deal for them, then check every level:
 
     node tools/pick-deals.mjs 12            # level 12: prints its new line to copy in
     node tools/pick-deals.mjs 12 --write    # ... and writes it into js/levels.js

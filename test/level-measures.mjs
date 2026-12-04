@@ -3,7 +3,7 @@
 // take many minutes each. The tests check the numbers; nothing here asserts.
 import { buildLevel, LEVELS } from '../js/levels.js';
 import { cloneBoard, deploy, settle, isWon } from '../js/logic.js';
-import { plan, greedyCheck, hastyCheck, lineHolds, playLine, earlyParks, hastyForecastCheck, powerCheck, curveChecks, firingTime, GAPS } from '../tools/players.mjs';
+import { plan, greedyMeasure, hastyCheck, lineHolds, playLine, earlyParks, hastyForecastCheck, powerCheck, curveChecks, firingTime, humanMeasure, lineStrands, GAPS } from '../tools/players.mjs';
 
 export function measureLevel(n) {
   const def = LEVELS[n], L = buildLevel(n);
@@ -26,7 +26,13 @@ export function measureLevel(n) {
   out.waitWins = isWon(st);
   out.gaps = GAPS.map(gap => playLine(L.board, p.line, gap));
   out.fire = firingTime(L.board, p.line);
-  out.greedy = greedyCheck(L.board);
+  const g = greedyMeasure(L.board);
+  out.greedy = g.rate;
+  // A person's plays (tools/players.mjs human), using the power-up and never using it, and the
+  // no-stranding rule over every play below and along the planning player's line and the solution.
+  out.human = humanMeasure(L.board, { power: true });
+  out.unaided = humanMeasure(L.board, { power: false });
+  out.strands = { line: lineStrands(L.board, p.line), solution: def.solution ? lineStrands(L.board, def.solution) : [], greedy: g.strands, human: out.human.strands, unaided: out.unaided.strands };
   out.hasty = hastyCheck(L.board);
   // The curve's players (tools/players.mjs curveChecks): on a level built around its power-up
   // (`needs`) they use it, and the follower who never uses it must win rarely; elsewhere they never
