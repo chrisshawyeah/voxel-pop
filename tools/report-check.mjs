@@ -15,6 +15,10 @@ const ok = (c, what) => { console.log(c ? 'ok ' : 'BAD', what); if (!c) bad++; }
 async function open(opts = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const s = { sent: [], order: [], errors: [] };
+  // This browser is driven by a script (navigator.webdriver), which the reporter ignores unless a check
+  // asks for it, as here; opts.asPlayer leaves the ask out.
+  if (!opts.asPlayer) await page.addInitScript(() => { globalThis.__reportDev = true; });
+  if (opts.plays) await page.addInitScript(() => { globalThis.__playsDev = true; });
   page.on('pageerror', e => s.errors.push(e.message));
   page.on('request', r => s.order.push(new URL(r.url()).pathname));
   // The live game's build mark, and an error thrown before js/report.js can arrive.
@@ -93,6 +97,32 @@ try {
     const moved = await page.evaluate(t => window.crumble.state === 'play' && window.crumble.board.tick > t, tick);
     ok(s.sent.length === 1 && s.errors.length === 1 && moved, 'with GlitchTip unreachable it tries once and the game plays on');
     await page.close();
+  }
+  {
+    // A browser a script drives (our checks, screenshots, live checks) sends nothing, slow or broken:
+    // every slow report and the WebGL error GlitchTip had by December 4th came from one (5dec).
+    const { page, s } = await open({ asPlayer: true });
+    await page.evaluate(() => { setTimeout(() => { throw new Error('from a scripted browser'); }, 0); });
+    await page.waitForTimeout(800);
+    ok(s.sent.length === 0, `a browser a script drives sends nothing (${s.sent.length})`);
+    await page.close();
+  }
+  // The tries kept (js/tries.js, 14nov) are his alone: a scripted browser that plays the live game
+  // records none. One send, then the level from scratch, ends an attempt; asked to (__playsDev), the
+  // same moves send it to the plays project (87), so the check would see one.
+  const plays = async opts => {
+    const { page, s } = await open(opts);
+    await page.evaluate(() => { window.crumble.send(0); });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.crumble.start(window.crumble.level));
+    await page.waitForTimeout(1200);
+    const n = s.sent.filter(x => /\/api\/87\//.test(x.url)).length;
+    await page.close();
+    return n;
+  };
+  {
+    const asked = await plays({ asPlayer: true, plays: true }), driven = await plays({ asPlayer: true });
+    ok(asked >= 1 && driven === 0, `a scripted browser's plays are not recorded as his (asked for: ${asked} sent, not asked: ${driven})`);
   }
 } finally {
   await browser.close();
