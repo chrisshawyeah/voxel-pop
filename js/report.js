@@ -6,7 +6,8 @@
 //     page showed, with what the game held then (js/main.js window.crumble.held).
 // Each carries the build (<meta name="build">), the level and the game's state, and nothing about the
 // player: no address, no storage, no text they typed (there is none). At most MAX_EVENTS a visit, each
-// kind of error once. Nothing is sent from a copy that is not the live game (build "dev").
+// kind of error once. Nothing is sent from a copy that is not the live game (build "dev"), nor from a
+// browser a script drives (navigator.webdriver).
 // index.html loads this only after the page has loaded, so it never holds up the first screen, and
 // nothing in it can throw into the game. The key below is the project's public key: it can only send.
 const HOST = 'https://srv-monitoring.tail049e82.ts.net:10000'; // GlitchTip's ingest door (Tailscale Funnel on the monitoring server: it takes events and nothing else)
@@ -17,7 +18,11 @@ const SLOW_MS = 50;   // a frame every 50 ms is 20 a second
 const SLOW_FOR = 6;   // seconds in a row
 
 const build = (() => { try { return document.querySelector('meta[name="build"]')?.content || 'dev'; } catch { return 'dev'; } })();
-const live = build !== 'dev' || globalThis.__reportDev === true; // the checks turn it on for a dev copy
+// Nothing from a browser driven by a script (our own checks, screenshots and live checks): those draw
+// without a graphics card, so they are always "slow", and their errors are not a player's. Every slow
+// report and the WebGL error GlitchTip had by December 4th came from one of them.
+const automated = (() => { try { return navigator.webdriver === true; } catch { return false; } })();
+const live = (build !== 'dev' && !automated) || globalThis.__reportDev === true; // the checks turn it on
 let sent = 0;
 const seen = new Set();
 const started = Date.now();

@@ -184,7 +184,9 @@ const crewName = s => (s.hidden ? 'a hidden crew member' : `${names()[s.color]} 
 // a level back as it was left even when storage is blocked or full.
 const printOf = n => `${levelPrint(n)}:${LAND}`;
 // Every attempt at a level, kept on the device and sent to us once it ends (js/tries.js, Work item 14nov).
-const tries = new Tries({ store, build: BUILD, app: !!globalThis.ReactNativeWebView, live: BUILD !== 'dev' || globalThis.__playsDev === true });
+// A browser a script drives (our checks play the live game too) records no tries: they are not his.
+const automated = (() => { try { return navigator.webdriver === true; } catch { return false; } })();
+const tries = new Tries({ store, build: BUILD, app: !!globalThis.ReactNativeWebView, live: (BUILD !== 'dev' && !automated) || globalThis.__playsDev === true });
 const kept = new Map(); // level -> its attempt as it was left, this visit
 const attemptText = (n, a) => JSON.stringify({ fp: printOf(n), ...a.save() }); // level n's attempt as storage keeps it
 function saveAttempt() {
