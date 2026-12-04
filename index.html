@@ -79,6 +79,8 @@
     <canvas id="gl"></canvas>
     <!-- the level's power-up, one use (js/main.js showPower) -->
     <button class="power" id="power" type="button" hidden><svg class="pi" viewBox="0 0 24 24" aria-hidden="true"></svg><span class="w"><b id="power-name"></b><small id="power-sub"></small></span></button>
+    <!-- after a pinch, one tap shows the whole sculpture again (js/main.js fitLens) -->
+    <button class="fit" id="fit" type="button" aria-label="Show the whole sculpture" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <div class="loading" id="loading"><div class="shape"><span class="cubes"><i></i><i></i><i></i></span><b id="loading-words">Building the sculpture</b></div></div>
     <div class="flash" id="flash" aria-hidden="true"></div>
     <div class="rays" id="rays" aria-hidden="true" hidden></div>

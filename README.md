@@ -135,8 +135,13 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
 - Everything moves as a cartoon does: a level's card drops in over the stage and flies off as the
   sculpture lands; crew crouch, hop and land squashed on their pads, their bodies drain as they
   fire, and finishing they hop and pop into sparkles with "+120" while a sparkle carries their cubes
-  to the progress bar; shots fly as pellets that stretch with their speed and land on a star; cubes
-  swell, pop past their size and burst into chips; a win flashes and shakes the stage, and its card
+  to the progress bar; shots fly as small white balls, edged in the crew member's colour, with a
+  short tail, sized to the cubes (most of a cube across, 4 to 12 px, narrowing to 0.7 of that by
+  the time it lands), and at most one ball leaves a
+  pad every 40 ms, so a big sculpture's volleys stay a few balls in the air (the shots between still
+  land, glow and pop their cubes, just without a ball drawn); cubes swell a fifth, pop past their
+  size, and where a ball lands, burst into a few chips about a third of a cube across that are gone
+  within half a second and a cube and a half; a win flashes and shakes the stage, and its card
   sits in slow rays of light; out of room the message bounces in red and the crew on the pads
   wobble dizzily and sweat; a power-up's sparkle flies to what it changes, and a swap's two crew
   trade places in arcs. With reduced motion set on the phone, the words and sounds stay and the
@@ -215,6 +220,18 @@ Play: https://chrisshawyeah.github.io/voxel-pop/
   from its middle, half that step for each doubling of its reach (`viewStep`), so the gap spans no
   more of its smaller cubes. About one shot in 100 to 500 takes a cube that showed them only a
   sliver and the screen not at all.
+- Pinch with two fingers to zoom in on the sculpture and move it about: the picture follows the
+  fingers, from the whole sculpture up to where a cube shows about 45 px (1.5 to 6.5 times, by the
+  sculpture), and never past the sculpture's edges. Zoomed in, a one-finger drag turns it by as much
+  less, so the cubes under the finger keep up. While a pinch's fingers are down the sculpture holds
+  still, and a finger left after it turns nothing; its own turn comes back the usual 0.9 s after the
+  last one lifts. A round button at the bottom right of the stage ("Show the whole sculpture") eases
+  back out, standing just above a hint or a message when one would sit under it; every level starts
+  with the whole sculpture, and a win eases back to it before the card.
+  On a computer, ctrl and the mouse wheel, or a trackpad pinch in Chrome, Edge or Firefox (Safari on a
+  Mac does not pass its trackpad pinch on), zoom about the pointer, and the + and - keys zoom in and
+  out, and 0 shows the whole sculpture. The zoom is the screen's alone: the crew
+  aim at the whole sculpture as before (`js/view.js`, the lens; `test/view.test.mjs`).
 - Errors and slow play are reported to GlitchTip, Chris's error tracker (project `crumble-crew`):
   a script error or a promise nobody caught, and "slow" when the frames stay under 20 a second for
   6 seconds, each with the build, the level and what the game held, nothing about the player, at
@@ -249,7 +266,8 @@ No build step and nothing to install. Every file is plain JavaScript the browser
 | The look of the crew, pads, top bar and short-window layout | `css/game.css` |
 | Sounds | `js/audio.js` (every sound is made in code). Ordinary pops are soft and at most about 9 a second (`POP_GAP`); the bright rising notes are for a crew member finishing, a combo, a colour cleared and a win. |
 | The 3D look: cubes, lights, camera framing, how a cube swells and pops, chips, puffs, the drop at a level's start | `js/render.js` (`POP`, `SWELL`, `CHIPS_A_FRAME`, `DROP`, `LANDING`) |
-| The flat effects over everything: shots in flight, the star where each lands, sparks, "+120", confetti, and how many of each may be alive | `js/fx.js` (`WHOLE`, `MAX_SPARKS` and the other caps at its top) |
+| The pinch's zoom: how far it goes, the pan's bounds, the fit button's ease | `js/view.js` (the lens: `ZOOM_CUBE`, `ZOOM_MOST`, `ZOOM_LEAST`, `FIT_SHOWN`, `FIT_MS`); the fingers, wheel and keys in `js/main.js`; drawn by `frame()` in `js/render.js` |
+| The flat effects over everything: shots in flight, the two sparks where a ball lands, "+120", confetti, and how many of each may be alive | `js/fx.js` (`BALL`, `BALL_GAP`, `WHOLE`, `MAX_SPARKS` and the other caps at its top) |
 | The cartoon moments made of page elements: the level's card, the combo and its words, the shake, numbers counting up | `js/juice.js` (`COMBO_MS`); their look is `.intro`, `.combo`, `.banner.win`, `.tile` in `css/game.css`; when each is called, `js/main.js` |
 | What is reported to GlitchTip, and when play counts as slow | `js/report.js` (`SLOW_MS`, `SLOW_FOR`, `MAX_EVENTS`); the early catch in `index.html` |
 | A long session: what the page holds and how long a frame takes | `node tools/soak.mjs [rounds] [level]` (`PROFILE=1` names the heaviest functions); `window.crumble.held` |
@@ -283,7 +301,13 @@ desktop, under 3 ms for 95 ticks in 100; the slowest, up to about 6 ms on a busy
 ticks where the turning sculpture reaches a new view (one in seven). The sight checks keep each
 cube's answer for the view and the cubes that hid it, and each colour's cubes in aim order for the
 view, so a shot costs only the cubes it looks past (`aimList()`, `sightCaches()` in `js/logic.js`). On a big sculpture the forecasts under the
-fronts are worked out every 15 changes while shots fly (`BIG_FC` in `js/main.js`).
+fronts are worked out every 15 changes while shots fly (`BIG_FC` in `js/main.js`), and at most one
+a frame (`forecastFor()`): the other fronts keep the forecast they had for a frame or two. On the
+atom one forecast takes about 15 ms on a fast computer; worked out for every front at once it made a
+frame of 50 to 180 ms every few hundred milliseconds while shots flew. Measured at an iPhone's size in
+Chrome on an M5 Mac (`tools/phone-speed.mjs`, 40 s of the atom with 14 sends): at full speed, frames
+over 33 ms went from 7 to none; with the processor slowed four times, about a phone's speed, frames
+over 50 ms went from 26 to 9. `tools/phone-profile.mjs` shows where a slow frame's time goes.
 
 Each level is dealt from its line in `js/levels.js`; the game never searches. Test players in
 `tools/players.mjs` measure a level: a *planning* player that searches for a winning order

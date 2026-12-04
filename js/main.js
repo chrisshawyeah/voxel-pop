@@ -120,6 +120,9 @@ const juice = new Juice({ stage: $('gl'), word: $('combo'), intro: $('intro') })
 let fullOf = new Map();
 let passed = 0; // how many of the progress marks (half, three quarters) this board has passed
 
+// Only the cube a drawn ball lands on bursts into chips (js/fx.js BALL_GAP; 19dec): the others swell
+// and pop, as the shooters' cubes do, so a big sculpture's hundreds of pops a second stay a few bursts.
+const bursts = new Set();
 let L, att, st, gen = 0, state = 'play', jamClock = 0, winClock = 0, bannerTimer = 0, partyTimer = 0, clock = 0;
 let padEls = [], fronts = [];
 let previewOf = -1;          // the line whose preview is open, -1 when none
@@ -239,7 +242,7 @@ function start(n, fresh = false) {
   if (att && n !== current) saveAttempt(); // the level being left is kept as it is now
   if (fresh) { forgetAttempt(n); tries.restart(n); } // started again from scratch: that attempt ends (js/tries.js)
   if (newBuild && reloadAt(n)) return; // a level boundary: the new version loads now (and nothing more is saved)
-  gen++;
+  gen++; bursts.clear();
   current = n;
   syncAddress(store.set(SAVE_KEY, current) && store.get(SAVE_KEY) === String(current));
   L = buildLevel(current); // a fresh copy of the level, dealt once and kept (js/levels.js)
@@ -257,6 +260,7 @@ function start(n, fresh = false) {
   lessonBreak();
   showBoard(!(back instanceof R.Attempt));
   lookAtBoard();
+  setLens(1, 0, 0); // every level opens at the whole sculpture
   if (back === 'changed') say('Level changed. Restarted.', 2500);
   else say('', 0);
   juice.resetCombo(true); juice.stopCounters();
@@ -294,6 +298,7 @@ function showBoard(build = false) {
   lessonBreak();
   padState.length = 0;
   quietPads = true; // the pads are as they were: nobody newly parks or wakes
+  fcOld.clear(); // another board: no front shows a forecast worked out on the one before
   boardChanged(true);
   renderPads(); renderQueues(false);
   passed = st.cleared >= st.total * 0.75 ? 2 : st.cleared >= st.total * 0.5 ? 1 : 0; // marks this board is already past say nothing
@@ -706,13 +711,28 @@ function boardChanged(sent) {
   rev++;
   if (sent) { sentRev++; fates = R.fates(st); }
 }
+// At most one forecast is worked out a frame (Work item 3dec). On the atom one forecast takes about
+// 15 ms on a fast computer and twice that on a phone, and once the board changed the fronts' marks,
+// their spoken names and the open tip asked for every line's in the same frame: a frame of 50 to 70 ms
+// every few hundred milliseconds while shots flew, and two to three times that at a phone's speed.
+// Now a front whose forecast is not worked out yet in this frame keeps the one it had before the
+// board changed (fcOld), for a frame or two, and only a front that had none waits for nobody.
+let fcSpent = 0, fcStale = false; // forecasts worked out in this frame; one shown from before since fcStale was cleared
+const fcOld = new Map();
 function forecastFor(ci) {
   const s = st.columns[ci]?.[0];
   if (!s || s.hidden || R.freeSlot(st) < 0) return null;
   const at = fcStamp();
-  if (fcAt !== at) { fcKinds.clear(); fcAt = at; }
+  if (fcAt !== at) {
+    for (const [k, f] of fcKinds) fcOld.set(k, f);
+    fcKinds.clear(); fcAt = at;
+  }
   const k = `${s.color}:${s.count}`;
-  if (!fcKinds.has(k)) fcKinds.set(k, R.forecast(st, ci, LAND, fates));
+  if (!fcKinds.has(k)) {
+    if (fcSpent > 0 && fcOld.has(k)) { fcStale = true; return fcOld.get(k); }
+    fcKinds.set(k, R.forecast(st, ci, LAND, fates));
+    fcSpent++;
+  }
   return fcKinds.get(k);
 }
 const IF_NONE = 'with no more sends';
@@ -728,10 +748,12 @@ const fcWords = f => (!f ? 'no free pad' : `${fcHead(f)}, ${IF_NONE}`);
 let labelAt = '', labelMs = 0, labelNext = -1; // labelNext: the front to bring up to date next, -1 when none waits
 function labelFronts(now = false) {
   const t = performance.now();
+  fcStale = false;
   if (now || marksShown()) {
     if (!now && labelAt === fcStamp()) return;
     labelAt = fcStamp(); labelMs = t; labelNext = -1;
     fronts.forEach((el, ci) => labelFront(el, ci));
+    if (fcStale) labelAt = ''; // a name took a forecast from before the change: named again next frame
     return;
   }
   if (labelNext < 0) {
@@ -739,6 +761,7 @@ function labelFronts(now = false) {
     labelAt = fcStamp(); labelMs = t; labelNext = 0;
   }
   labelFront(fronts[labelNext], labelNext);
+  if (fcStale) return; // this front is named again next frame, with its own forecast
   if (++labelNext >= fronts.length) labelNext = -1;
 }
 function labelFront(el, ci) {
@@ -930,6 +953,7 @@ function teach() {
   if (h._text !== text) { h._text = text; h.innerHTML = text; }
   h.hidden = !text || !$('banner').hidden; // a message ("Level changed. Restarted.") goes first
   hintOn = !h.hidden && !levelsBox.open && document.visibilityState === 'visible' ? now : 0;
+  placeFit();
 }
 
 // ---------- the one thing the player does: send the front of a line up to a pad ----------
@@ -993,6 +1017,7 @@ function undo() {
   gen++;
   state = 'play'; jamClock = 0; winClock = 0; clock = 0;
   st = att.board;
+  bursts.clear(); // the shots in the air are gone with the board they flew at
   V.keepView(look, att, home); // the board from before the send keeps the view on the screen now
   say('', 0);
   saveAttempt();
@@ -1043,9 +1068,9 @@ function tick(dt) {
 function shotFor(f) {
   const r = padRect(f.slot);
   const b = st, g = gen;
-  fx.shoot(r.left + r.width / 2, r.top + 6, st.palette[f.color], () => stage.screen(f.cell),
+  if (fx.shoot(r.left + r.width / 2, r.top + 6, st.palette[f.color], () => stage.screen(f.cell),
     () => (g !== gen ? 1 : (b.tick + clock / FIRE_GAP - f.from) / (f.at - f.from)),
-    () => { if (g === gen) stage.flash(f.cell); });
+    () => { if (g === gen) stage.flash(f.cell); })) bursts.add(f.cell);
 }
 
 // A shot has left a pad for its cube. The cube is taken now and goes when the rules land the shot.
@@ -1103,11 +1128,15 @@ function leave(slot) {
 // dealt level never needs that last part: its crew carry exactly as many shots as their colour
 // has cubes).
 function afterHit(landed, gone) {
-  for (const cell of landed) stage.hit(cell, landed.length);
-  // A cartoon star where the first few land (the effects layer takes at most a few a frame).
-  for (let k = 0; k < Math.min(3, landed.length); k++) {
-    const p = stage.screen(landed[k]);
-    if (p) fx.hit(p.x, p.y, st.palette[L.model.cells[landed[k]] - 1]);
+  // Only the cube a drawn ball lands on bursts (chips, puff and two sparks); the rest swell and pop
+  // (19dec: a big volley lands dozens a tick, and sparks on each made a cloud over the cubes).
+  // The bursting cubes share the frame's chips (js/render.js CHIPS_A_FRAME).
+  const drawn = landed.map(cell => bursts.delete(cell)), together = Math.max(1, drawn.filter(Boolean).length);
+  for (let k = 0; k < landed.length; k++) {
+    const cell = landed[k];
+    stage.hit(cell, together, drawn[k]);
+    const p = drawn[k] && stage.screen(cell);
+    if (p) fx.hit(p.x, p.y, st.palette[L.model.cells[cell] - 1]);
   }
   sound.pop(); buzz.tick(110);
   progress();
@@ -1169,6 +1198,10 @@ function win() {
   const stars = starsFor(att.undos), newBest = stars > bestStars[current];
   if (newBest) { bestStars[current] = stars; store.set(STARS_KEY, bestStars.join('')); }
   showStar();
+  // Zoomed in, the picture eases back to the whole sculpture in 300 ms, and then the card rises, so
+  // the spot cleared last and the pads show whole (19dec).
+  const zoomed = lens.zoom > 1.001 || !!lens.panX || !!lens.panY;
+  fitLens(300);
   stage.finale(); fx.party(); buzz.tick(0);
   // A white flash over the stage and a shake as the last cube goes.
   juice.shake(8, 420);
@@ -1177,7 +1210,10 @@ function win() {
   if (current === LAST || (clearedMask & ALL) === ALL) return ending();
   store.set(SAVE_KEY, current + 1); // a page stopped during the confetti comes back on the next level
   sound.win();
-  sayWon(`${LEVELS[current].name} popped!${clean ? ' Clean clear' : ''}`, stars, newBest);
+  const card = () => sayWon(`${LEVELS[current].name} popped!${clean ? ' Clean clear' : ''}`, stars, newBest);
+  const late = zoomed && !calm() ? 300 : 0; // zoomed in, the card waits for the ease out, and the next level as long
+  if (late) { const g0 = gen; setTimeout(() => { if (g0 === gen) card(); }, late); }
+  else card();
   // With every level showing, the next level waits for the page to close, so the tiles and Restart
   // stay on the level just won; a tile or Restart picked there starts its own level instead (gen).
   const g = gen;
@@ -1186,7 +1222,7 @@ function win() {
     if (levelsBox.open) levelsBox.addEventListener('close', next, { once: true });
     else start(current + 1);
   };
-  setTimeout(next, NEXT_AFTER);
+  setTimeout(next, NEXT_AFTER + late);
 }
 
 // The ending stays, with confetti now and then, until a tap starts level 1. It says "All 20
@@ -1260,7 +1296,7 @@ window.addEventListener('click', e => {
     return;
   }
   if (state !== 'jam' && state !== 'done') return;
-  if (e.target instanceof Element && e.target.closest('.top, #levels')) return;
+  if (e.target instanceof Element && e.target.closest('.top, #levels, #fit')) return; // the fit button only zooms out, never undoes
   if (state === 'jam' && e.target instanceof Element && (e.target.closest('#power') || (armed === 'lift' && padEls.some((p, i) => st.slots[i] && p.contains(e.target))) || (armed === 'swap' && e.target.closest('#queues')))) return; // the power-up, and the taken pad or the line it asks for
   if (state === 'jam' && e.target instanceof Element && e.target.closest('#queues .rear')) return;
   if (e.target === $('gl') && dragged > 8) return; // turning the sculpture is not a tap
@@ -1284,6 +1320,7 @@ let last = performance.now(), prevFrame = last;
 function frame(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); // the first frame's time can come before the script's
   last = now;
+  fcSpent = 0; // one forecast a frame (forecastFor)
   // Where things are on the page, read before this frame changes anything (one layout, not one a shot).
   padRects = null;
   stage.measure();
@@ -1299,7 +1336,9 @@ function frame(now) {
   prevFrame = now;
   if (!levelsBox.open) { // and the page covers the whole game, so nothing under it moves or is drawn
     showView(dt);
+    lensFrame(dt);
     stage.update(dt);
+    fx.cube = stage.cubePx || 8; // what fx draws over the sculpture is sized from one cube (19dec)
     fx.update(dt);
   }
   requestAnimationFrame(frame);
@@ -1486,7 +1525,7 @@ const viewBeforeTick = (part = 1, dt = 0) => V.beforeTick(look, att, null, part,
 function lookAtBoard() {
   if (st.aimAt) att.view(st.yaw, st.pitch, st.spin);
   V.settleOn(look, st);
-  if (look.hand !== 'drag') look.hand = st.spin < R.TURN ? 'ramp' : 'auto';
+  if (look.hand !== 'drag' && look.hand !== 'hold') look.hand = st.spin < R.TURN ? 'ramp' : 'auto';
 }
 
 // After the ticks: the screen shows the board's own view, as far as it has turned between two ticks,
@@ -1496,36 +1535,163 @@ function showView(dt) {
   stage.setView(look.yaw, look.pitch);
 }
 
+// The pinch (19dec): two fingers zoom the picture in and out about the point between them, and
+// moving them together pans it. It follows the fingers exactly and stops dead at both ends, from the
+// whole sculpture (1 time) to where a cube shows 45 px (V.zoomMax: at least 1.5 and at most 6.5
+// times), and the picture never leaves the whole sculpture's frame. One finger turns and tilts as
+// before, by less the more it is zoomed, so the cubes under it keep up (V.drag). A second finger
+// ends a drag where it is (no fling); after a pinch nothing turns until every finger is up. The
+// lens is the screen's alone: the rules and the crew still aim at the whole sculpture. The maths is
+// in js/view.js (the lens), tested in test/view.test.mjs.
+const lens = { zoom: 1, panX: 0, panY: 0 };
+let lensEase = null; // { t, ms, from }: easing back to the whole sculpture (fitLens)
+// A page point in parts of the stage's width and height from its top left corner (V.frameAt's u, v).
+const stageAt = (x, y, r = $('gl').getBoundingClientRect()) => [(x - r.left) / (r.width || 1), (y - r.top) / (r.height || 1)];
+const zoomMost = () => V.zoomMax(stage.cube1);
+function putLens(l) {
+  lens.zoom = l.zoom; lens.panX = l.panX; lens.panY = l.panY;
+  showFit();
+}
+// Straight to zoom z with the window's centre at (px, py), kept inside the frame (the tests' hook,
+// and every level's start).
+function setLens(z, px, py) {
+  lensEase = null;
+  putLens(V.lensAt(z, px, py, 0.5, 0.5, zoomMost()));
+}
+// Back to the whole sculpture over `ms` (at once with reduced motion).
+function fitLens(ms = V.FIT_MS) {
+  if (calm() || ms <= 0 || (lens.zoom <= 1.001 && !lens.panX && !lens.panY)) return setLens(1, 0, 0);
+  lensEase = { t: 0, ms, from: { ...lens } };
+  showFit();
+}
+function lensFrame(dt) {
+  if (lensEase) {
+    lensEase.t += dt * 1000;
+    const l = V.easeHome(lensEase.from, lensEase.t, lensEase.ms);
+    if (lensEase.t >= lensEase.ms) lensEase = null;
+    putLens(l);
+  }
+  // The most zoom shrank under it (the phone turned, the window or the camera's height changed): the
+  // zoom comes down to it about the middle of the window at once, so the next pinch or key starts there.
+  const most = zoomMost();
+  if (!lensEase && lens.zoom > most + 1e-9) { const [fx, fy] = V.frameAt(lens, 0.5, 0.5); putLens(V.lensAt(most, fx, fy, 0.5, 0.5, most)); }
+  stage.zoom = lens.zoom; stage.panX = lens.panX; stage.panY = lens.panY;
+}
+function showFit() { $('fit').hidden = !V.fitShown(lens.zoom, !!lensEase); placeFit(); }
+// The fit button stands just above a hint or a message under it (19dec): in the bottom right corner
+// of a phone it covered the end of "Hold a front crew to preview. Tap to send." Measured only when
+// what is under it changes; teach() asks every frame.
+let fitKey = '';
+function placeFit() {
+  const f = $('fit');
+  if (f.hidden) return;
+  const h = $('hint'), b = $('banner');
+  const under = !h.hidden ? h : !b.hidden ? b : null;
+  const key = under ? `${under.id}|${under.textContent}|${innerWidth}x${innerHeight}` : '';
+  if (key === fitKey) return;
+  fitKey = key;
+  f.style.bottom = '';
+  if (!under) return;
+  const s = $('stage').getBoundingClientRect(), u = under.getBoundingClientRect(), r = f.getBoundingClientRect();
+  if (u.right > r.left - 6 && u.bottom > r.top - 6) f.style.bottom = `${Math.round(s.bottom - u.top + 8)}px`;
+}
+// Zoomed by `k` about page point (x, y): the point under it stays under it.
+function zoomAbout(k, x, y) {
+  const [u, v] = stageAt(x, y);
+  lensEase = null;
+  putLens(V.zoomAbout(lens, k, u, v, zoomMost()));
+}
+$('fit').addEventListener('click', () => fitLens(V.FIT_MS));
+
 {
   const cv = $('gl');
+  const fingers = new Map(); // pointer id -> { x, y, type }, every finger (or mouse button) down on the stage
   let finger = null, lastX = 0, lastY = 0, lastT = 0, vy = 0, vp = 0;
+  let pinch = null;  // { d0, z0, fx, fy }: the spread and zoom it went from, and the frame point between the fingers
+  let after = false; // a pinch ended: nothing turns until every finger is up
+  // The first two fingers down: how far apart, and the point between them.
+  const two = () => { const [a, b] = fingers.values(); return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
+  // The pinch takes up from the fingers as they are now (two coming down, or a third lifting).
+  const pinchFrom = () => {
+    const { d, mx, my } = two();
+    const [fx, fy] = V.frameAt(lens, ...stageAt(mx, my, cv.getBoundingClientRect()));
+    pinch = { d0: Math.max(1, d), z0: lens.zoom, fx, fy, seen: { ...lens } };
+  };
   cv.addEventListener('pointerdown', e => {
     sound.unlock();
-    if (finger !== null) return; // one finger turns it; a second does nothing
+    // A mouse and a touch together are not a pinch: only pointers of the first one's kind count.
+    if (fingers.size && fingers.values().next().value.type !== e.pointerType) return;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+    cv.setPointerCapture(e.pointerId);
+    if (fingers.size === 2) {
+      // The drag stops where it is, with no fling, and the pinch starts. A pinch is never a tap. The
+      // player keeps the view, still (V.hold): nothing turns on its own, and no rest counts down,
+      // until every finger is up (end()). Let go here, the rest ran out under the fingers and the
+      // sculpture slid round in the middle of a pinch.
+      if (!levelsBox.open) V.hold(look);
+      finger = null;
+      dragged = Infinity;
+      lensEase = null;
+      pinchFrom();
+      showFit();
+      return;
+    }
+    if (fingers.size > 2 || after || finger !== null) return;
     finger = e.pointerId;
     dragged = 0;
     lastX = e.clientX; lastY = e.clientY; lastT = e.timeStamp; vy = vp = 0;
-    cv.setPointerCapture(e.pointerId);
     V.grab(look);
   });
   // The speed is distance over time, smoothed over about 60 ms, so it does not depend on how often
   // the screen reports the finger.
   cv.addEventListener('pointermove', e => {
+    const f = fingers.get(e.pointerId);
+    if (!f) return;
+    f.x = e.clientX; f.y = e.clientY;
+    if (pinch && fingers.size >= 2) {
+      // Something else moved the picture under the fingers (a win easing back to the whole sculpture,
+      // a restart): the pinch takes up from the picture as it is now, and waits while an ease runs.
+      const was = pinch.seen;
+      if (lensEase || lens.zoom !== was.zoom || lens.panX !== was.panX || lens.panY !== was.panY) { pinchFrom(); if (lensEase) return; }
+      const { d, mx, my } = two(), [u, v] = stageAt(mx, my, cv.getBoundingClientRect());
+      const z = (pinch.z0 * d) / pinch.d0, l = V.lensAt(z, pinch.fx, pinch.fy, u, v, zoomMost());
+      // Stopped at an end or an edge, the pinch takes up from there, so the fingers coming back move
+      // the picture at once.
+      if (l.zoom !== z) { pinch.d0 = Math.max(1, d); pinch.z0 = l.zoom; }
+      [pinch.fx, pinch.fy] = V.frameAt(l, u, v);
+      putLens(l);
+      pinch.seen = { ...lens };
+      return;
+    }
     if (e.pointerId !== finger || look.hand !== 'drag') return; // let go as every level opened over it (openLevels)
     const dx = e.clientX - lastX, dy = e.clientY - lastY, ms = e.timeStamp - lastT;
-    const p0 = look.pitch;
-    V.drag(look, dx, dy);
+    const y0 = look.yaw, p0 = look.pitch;
+    V.drag(look, dx, dy, lens.zoom);
     if (ms > 0) {
       const k = Math.min(1, ms / 60);
-      vy += ((dx * V.TURN_PX) / (ms / 1000) - vy) * k;
+      vy += ((look.yaw - y0) / (ms / 1000) - vy) * k;
       vp += ((look.pitch - p0) / (ms / 1000) - vp) * k;
     }
-    dragged += Math.abs(dx) + Math.abs(dy);
+    dragged += Math.abs(dx) + Math.abs(dy); // on the screen, whatever the zoom
     lastX = e.clientX; lastY = e.clientY; lastT = e.timeStamp;
   });
   // Let go: a finger still moving leaves it turning (at most V.FLING); one that stopped first leaves
   // it still.
   const end = e => {
+    if (!fingers.delete(e.pointerId)) return;
+    if (pinch) {
+      if (fingers.size >= 2) pinchFrom(); // a third finger lifted: the two left pinch on from here
+      else { pinch = null; after = fingers.size > 0; }
+      if (!fingers.size && look.hand === 'hold') V.letGo(look, 0, 0); // all up: the usual rest, then its own turn
+      return;
+    }
+    if (after && !fingers.size) {
+      // The finger left after a pinch lifted: it turned nothing, and the rest starts only now.
+      after = false;
+      if (look.hand === 'hold') V.letGo(look, 0, 0);
+      return;
+    }
+    if (!fingers.size) after = false;
     if (e.pointerId !== finger) return;
     finger = null;
     if (look.hand !== 'drag') return; // let go already, as every level opened over it
@@ -1535,6 +1701,35 @@ function showView(dt) {
   cv.addEventListener('pointerup', end);
   cv.addEventListener('pointercancel', end);
   cv.addEventListener('lostpointercapture', end);
+  // The page lost the focus or went out of sight with fingers down: their lifts may never come, so
+  // every finger is forgotten and the view let go, still (a lift lost here made the next single touch
+  // a pinch).
+  const forget = () => {
+    if (!fingers.size) return;
+    fingers.clear(); pinch = null; after = false; finger = null;
+    if (look.hand === 'drag' || look.hand === 'hold') V.letGo(look, 0, 0);
+  };
+  window.addEventListener('blur', forget);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') forget(); });
+  // Desktop: ctrl + wheel (and a trackpad's pinch, which comes as one) zooms about the pointer.
+  cv.addEventListener('wheel', e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const step = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; // lines to px (Firefox)
+    zoomAbout(Math.exp(-Math.max(-50, Math.min(50, step)) * 0.01), e.clientX, e.clientY);
+  }, { passive: false });
+  // The keys: + and - zoom 1.25 times about the middle, 0 shows the whole sculpture. The browser's
+  // own zoom (ctrl or cmd with them) is left alone, and nothing zooms while a page is over the game.
+  window.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || levelsBox.open) return;
+    if (e.target.closest?.('input, textarea, select, dialog[open]')) return;
+    const r = cv.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2;
+    if (e.key === '+' || e.key === '=') zoomAbout(1.25, mx, my);
+    else if (e.key === '-' || e.key === '_') zoomAbout(1 / 1.25, mx, my);
+    else if (e.key === '0') fitLens(V.FIT_MS);
+  });
+  // iOS Safari: the page itself never zooms under a pinch on the stage.
+  for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault());
 }
 
 // ---------- sound on or off, remembered; off also stops the buzz ----------
@@ -1597,7 +1792,7 @@ function openLevels() {
   sound.unlock(); // a tap: a level left half-played can come back firing (closeLevels())
   closePreview(); inspect(-1);
   clearTimeout(holdTimer); // a touch resting on a front under the page never lifts there: its hold never shows
-  if (look.hand === 'drag') V.letGo(look, 0, 0); // and a finger on the sculpture lets go of it, still: behind the page it turns nothing
+  if (look.hand === 'drag' || look.hand === 'hold') V.letGo(look, 0, 0); // and a finger on the sculpture lets go of it, still: behind the page it turns nothing
   renderLevels();
   levelsBox.showModal();
   levelsAt = performance.now();
@@ -1682,6 +1877,9 @@ window.crumble = {
     };
   },
   get view() { return { yaw: st.yaw, pitch: st.pitch, spin: st.spin, hand: look.hand, shown: [look.yaw, look.pitch] }; },
+  // The pinch's zoom and window now, and setting them (for the checks and the pictures; 19dec).
+  get lens() { return { zoom: lens.zoom, panX: lens.panX, panY: lens.panY, max: zoomMost(), cubePx: stage.cubePx, cube1: stage.cube1 }; },
+  setLens: (z, px = 0, py = 0) => setLens(z, px, py),
   snapshot,
   // The tries kept (js/tries.js): "your tries" for the level on the screen, and every finished attempt.
   get tries() { return { summary: tries.summary(current, printOf(current)), all: tries.all() }; },

@@ -13,6 +13,7 @@ import { LEVELS, buildLevel } from '../js/levels.js';
 import * as R from '../js/logic.js';
 import * as V from '../js/view.js';
 import { pixels, facePixels } from '../tools/sight.mjs';
+import { ballPx } from '../js/fx.js';
 
 const GAP = 1 / R.TICK_RATE, LAND = 5, FRAME = 1 / 60;
 const ASPECT = 0.66, W = 390, H = 590; // a phone held upright (js/logic.js camPos), drawn at its own size
@@ -81,7 +82,11 @@ function play(n, seed, seconds, every) {
 
 test('every shot takes a cube that shows on the screen as drawn the moment it leaves, turning on its own, at 3x and after a flick', () => {
   const shots = [];
-  for (const model of ['teapot', 'birdcage', 'atom']) {
+  // The treehouse fires dozens of shots during flicks at 1x at any of the sizes tried (main's, and the
+  // sculptures at five sixths of their cubes, 19dec), where the other three fire a few or none: the
+  // crew here keep every pad busy, so most shots leave at 3x, and a flick holds every shot (R.WHIRL)
+  // for its first 0.3 s. Without it, smaller sculptures left no shot checked while 'fling'.
+  for (const model of ['teapot', 'birdcage', 'atom', 'treehouse']) {
     const n = LEVELS.findIndex(d => d.model === model);
     for (const s of play(n, 7 + n, 24, 2.5)) shots.push({ level: LEVELS[n].name, ...s });
   }
@@ -458,4 +463,150 @@ test('a frame whose pace goes from 1x to 4x between its ticks never turns the bo
   assert.equal(first, R.yawUnits(look.yaw), 'the 1x tick takes the view on the screen now');
   V.beforeTick(look, att, null, 0.5, FRAME * R.FAST);
   assert.equal(att.board.yaw, first, 'the 4x tick after it does not turn the board back');
+});
+
+// ---- The pinch's lens (19dec, js/view.js): the picture zooms and pans; the rules never see it ----
+
+const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
+
+test('one cube\'s width at 1x is the yardstick the sight checks measure by, on every level, and the pinch zooms to 45 px a cube within 1.5 to 6.5 times', () => {
+  for (let n = 0; n < LEVELS.length; n++) {
+    const st = buildLevel(n).board;
+    for (const pitch of [R.pitchRad(R.START_PITCH), R.pitchRad(R.PITCH_MIN), R.pitchRad(R.PITCH_MAX)]) {
+      const cube = V.cubeAt1(14, ASPECT, H, st.topY, st.reachR, pitch);
+      const side = Math.sqrt(facePixels(screenCam(st, 0, pitch), R.lookAt(st), 14, H));
+      assert.ok(near(cube, side, 1e-6), `${LEVELS[n].name}: ${cube} px against ${side}`);
+      const most = V.zoomMax(cube);
+      assert.ok(most >= V.ZOOM_LEAST && most <= V.ZOOM_MOST, `${LEVELS[n].name}: up to ${most} times`);
+      // 45 px a cube at the most, unless the 1.5 or 6.5 times bound stops it first.
+      if (most > V.ZOOM_LEAST && most < V.ZOOM_MOST) assert.ok(near(cube * most, V.ZOOM_CUBE, 1e-6));
+    }
+  }
+  // The doughnut (level 1) and the atom (level 20) at the test's phone stage, 390 x 590 px.
+  const at = n => { const st = buildLevel(n).board; return V.cubeAt1(14, ASPECT, H, st.topY, st.reachR, R.pitchRad(R.START_PITCH)); };
+  const doughnut = at(0), atom = at(19);
+  assert.ok(doughnut > atom * 2, `doughnut ${doughnut} px, atom ${atom} px a cube`);
+  assert.ok(V.zoomMax(doughnut) < V.zoomMax(atom));
+  assert.equal(V.zoomMax(2), V.ZOOM_MOST);
+  assert.equal(V.zoomMax(200), V.ZOOM_LEAST);
+  assert.ok(near(V.zoomMax(15), 3));
+});
+
+test('the pinch\'s zoom stops dead at 1 time and at its most, however far the fingers go', () => {
+  const most = 3;
+  assert.equal(V.lensAt(0.4, 0, 0, 0.5, 0.5, most).zoom, 1);
+  assert.equal(V.lensAt(9, 0, 0, 0.5, 0.5, most).zoom, most);
+  let lens = { zoom: 1, panX: 0, panY: 0 };
+  for (let k = 0; k < 20; k++) lens = V.zoomAbout(lens, 1.25, 0.3, 0.7, most); // the + key, over and over
+  assert.equal(lens.zoom, most);
+  for (let k = 0; k < 20; k++) lens = V.zoomAbout(lens, 1 / 1.25, 0.9, 0.1, most);
+  assert.deepEqual(lens, { zoom: 1, panX: 0, panY: 0 }); // all the way out, the whole sculpture, in the middle
+  // A largest zoom under 1 (never, but) still leaves the whole sculpture.
+  assert.equal(V.lensAt(2, 0, 0, 0.5, 0.5, 0.5).zoom, 1);
+});
+
+test('the point between the fingers stays under them as they spread and move, and a pan never leaves the whole sculpture\'s frame', () => {
+  const rand = rng(19), most = 6.5;
+  for (let k = 0; k < 2000; k++) {
+    const lens = V.lensAt(1 + rand() * 5.5, (rand() - 0.5) * 0.6, (rand() - 0.5) * 0.6, 0.5, 0.5, most);
+    const u = rand(), v = rand(), [fx, fy] = V.frameAt(lens, u, v);
+    // Zoomed about (u, v), the same frame point shows at (u, v) again, as far as the edges allow.
+    const k2 = 0.6 + rand() * 1.2, next = V.zoomAbout(lens, k2, u, v, most);
+    const room = 0.5 - 0.5 / next.zoom;
+    assert.ok(Math.abs(next.panX) <= room + 1e-12 && Math.abs(next.panY) <= room + 1e-12, `pan ${next.panX}, ${next.panY} at ${next.zoom}`);
+    const [gx, gy] = V.frameAt(next, u, v);
+    const freeX = Math.abs(fx - (u - 0.5) / next.zoom) < room, freeY = Math.abs(fy - (v - 0.5) / next.zoom) < room;
+    if (freeX) assert.ok(near(gx, fx, 1e-9), `x drifted ${gx - fx}`);
+    if (freeY) assert.ok(near(gy, fy, 1e-9), `y drifted ${gy - fy}`);
+    // Every corner of the window shows a point of the 1-time frame.
+    for (const [cu, cv] of [[0, 0], [1, 1]]) {
+      const [x, y] = V.frameAt(next, cu, cv);
+      assert.ok(x >= -0.5 - 1e-12 && x <= 0.5 + 1e-12 && y >= -0.5 - 1e-12 && y <= 0.5 + 1e-12, `corner at ${x}, ${y}`);
+    }
+  }
+  // Two fingers moving together, without spreading, pan the picture with them.
+  const z = V.lensAt(3, 0, 0, 0.5, 0.5, most), [fx, fy] = V.frameAt(z, 0.5, 0.5);
+  const moved = V.lensAt(3, fx, fy, 0.6, 0.45, most);
+  assert.ok(near(V.frameAt(moved, 0.6, 0.45)[0], fx) && near(V.frameAt(moved, 0.6, 0.45)[1], fy));
+  assert.ok(moved.panX < 0 && moved.panY > 0); // the picture went right and up with the fingers
+});
+
+test('the fit button shows only above 1.05 times and not while easing back, and the ease ends at the whole sculpture', () => {
+  assert.equal(V.fitShown(1), false);
+  assert.equal(V.fitShown(1.05), false);
+  assert.equal(V.fitShown(1.06), true);
+  assert.equal(V.fitShown(4, true), false);
+  const from = { zoom: 4, panX: 0.2, panY: -0.3 };
+  assert.deepEqual(V.easeHome(from, 0, V.FIT_MS), from);
+  assert.deepEqual(V.easeHome(from, V.FIT_MS, V.FIT_MS), { zoom: 1, panX: 0, panY: 0 });
+  assert.deepEqual(V.easeHome(from, 900, V.FIT_MS), { zoom: 1, panX: 0, panY: 0 });
+  let last = from.zoom;
+  for (let ms = 10; ms < V.FIT_MS; ms += 10) {
+    const l = V.easeHome(from, ms, V.FIT_MS);
+    assert.ok(l.zoom < last && l.zoom > 1, `${ms} ms: ${l.zoom}`); // straight down to 1, never past it
+    assert.ok(Math.abs(l.panX) <= 0.5 - 0.5 / l.zoom + 1e-12 && Math.abs(l.panY) <= 0.5 - 0.5 / l.zoom + 1e-12); // inside the frame all the way
+    last = l.zoom;
+  }
+});
+
+test('zoomed in, a drag turns and tilts the sculpture by as much less, and at 1x as before', () => {
+  const a = V.newLook(), b = V.newLook();
+  V.grab(a); V.grab(b);
+  V.drag(a, 40, 10); V.drag(b, 40, 10, 1);
+  assert.deepEqual([a.yaw, a.pitch], [b.yaw, b.pitch]);
+  const c = V.newLook(), y0 = c.yaw, p0 = c.pitch;
+  V.grab(c); V.drag(c, 40, 10, 4);
+  assert.ok(near(c.yaw - y0, (40 / 4) * V.TURN_PX) && near(c.pitch - p0, (10 / 4) * V.TILT_PX));
+  const d = V.newLook(); V.grab(d); V.drag(d, 40, 10, 0.5); // under 1 (never) turns as at 1x
+  assert.deepEqual([d.yaw, d.pitch], [a.yaw, a.pitch]);
+});
+
+test('a ball is 0.8 of a cube across, never under 4 px nor over 12', () => {
+  assert.equal(ballPx(2), 4);
+  assert.ok(near(ballPx(10), 8));
+  assert.equal(ballPx(40), 12);
+});
+
+test('a pinch holds the view still for as long as any finger is down, and the rest before its own turn starts only once they are all up', () => {
+  // js/main.js: the first finger grabs the view, the second starts the pinch and holds the view still
+  // (V.hold; 19dec: it let go there, the rest ran out under the fingers and the sculpture slid round
+  // in the middle of a pinch). The crew fire all the while.
+  const att = new R.Attempt(R.cloneBoard(buildLevel(0).board)), look = V.newLook(), st = att.board;
+  V.settleOn(look, st);
+  V.grab(look); // the first finger
+  V.hold(look); // the second: the pinch
+  const yaw = look.yaw, pitch = look.pitch;
+  let clock = 0, shots = 0;
+  for (let f = 0; f < 6 * 60; f++) { // six seconds of pinching, then a lone finger left on the glass
+    if (R.freeSlot(st) >= 0) { const i = st.columns.findIndex(c => c.length); if (i >= 0) att.send(i, LAND); }
+    V.handFrame(look, FRAME, att, true);
+    for (clock += FRAME; clock >= GAP; clock -= GAP) {
+      V.beforeTick(look, att, null);
+      if (V.swingFirst(look, st)) break;
+      const was = V.viewOf(st);
+      shots += R.tickGame(st).shots.length;
+      V.afterTick(look, was, st);
+    }
+    V.boardFrame(look, FRAME, st, true, Math.min(1, clock / GAP), GAP);
+    assert.equal(look.hand, 'hold', `frame ${f}: the hand went ${look.hand} with fingers still down`);
+    assert.deepEqual([look.yaw, look.pitch], [yaw, pitch], `frame ${f}: the view moved under the fingers`);
+  }
+  assert.ok(shots > 0, 'the crew fired while the fingers were down');
+  // Every finger up: the usual rest, REST seconds, and then the sculpture's own turn comes back.
+  V.letGo(look, 0, 0);
+  let rest = 0;
+  while (look.hand === 'rest') { V.handFrame(look, FRAME, att, true); rest += FRAME; }
+  assert.equal(look.hand, 'ramp');
+  assert.ok(Math.abs(rest - V.REST) <= FRAME + 1e-9, `the rest took ${rest} s`);
+});
+
+test('the lens stays a number when the stage has no size yet', () => {
+  // js/main.js sets the lens at every level's start, the first one before the 3D stage (and its
+  // cube size) has arrived: zoomMax(undefined) was NaN, and so was every lens after it until a fit.
+  assert.equal(V.zoomMax(undefined), V.ZOOM_MOST);
+  assert.equal(V.zoomMax(NaN), V.ZOOM_MOST);
+  assert.deepEqual(V.lensAt(1, 0, 0, 0.5, 0.5, V.zoomMax(undefined)), { zoom: 1, panX: 0, panY: 0 });
+  assert.deepEqual(V.lensAt(NaN, NaN, NaN, 0.5, 0.5, NaN), { zoom: 1, panX: 0, panY: 0 });
+  const l = V.zoomAbout(V.lensAt(1, 0, 0, 0.5, 0.5, NaN), 1.25, 0.6, 0.4, V.zoomMax(6));
+  assert.ok(Object.values(l).every(Number.isFinite) && near(l.zoom, 1.25), JSON.stringify(l));
 });
