@@ -5,11 +5,13 @@
 //
 // `look.hand` says who has the view:
 //   'drag'  a finger or the mouse turns and tilts it (js/main.js moves look.yaw and look.pitch);
+//   'hold'  fingers are down but none turns it (a pinch, and a finger left after one): it stays
+//           still, with no rest counting down, until every finger is up (19dec);
 //   'fling' let go while still moving: it turns on, slowing, at look.vy and look.vp;
 //   'rest'  it stays still for REST seconds;
 //   'ramp'  the board takes the view and the sculpture's own turn comes back, one step every other tick;
 //   'auto'  it turns on its own, as the rules turn it.
-// While the player has it (drag, fling, rest) the board takes the view on the screen before every
+// While the player has it (drag, hold, fling, rest) the board takes the view on the screen before every
 // tick (beforeTick), so the rules look from where the screen shows it. Otherwise the screen shows the
 // board's own view, turning between two ticks as the rules will turn it (boardFrame); a jump of the
 // board's view (the camera swinging round for crew who wait, a step of its height) glides on the
@@ -32,9 +34,15 @@ export const newLook = () => ({ yaw: R.yawRad(R.START_YAW), pitch: R.pitchRad(R.
 export const TURN_PX = 0.011; // radians of turn per pixel dragged sideways
 export const TILT_PX = 0.007; // radians of tilt per pixel dragged up or down
 export function grab(look) { look.hand = 'drag'; look.vy = look.vp = 0; look.gy = look.gp = undefined; look.to = null; }
-export function drag(look, dx, dy) {
-  look.yaw += dx * TURN_PX;
-  look.pitch = tilted(look.pitch + dy * TILT_PX);
+// A pinch's fingers keep the view still and turn nothing, however long they stay down; the last one
+// up lets go (letGo(look, 0, 0)), and only then does the rest count down.
+export function hold(look) { grab(look); look.hand = 'hold'; }
+// Zoomed in by the pinch (`zoom` times, the lens below), a pixel turns and tilts it that many times
+// less, so the cubes under the finger keep up with it as they do at 1 time (19dec).
+export function drag(look, dx, dy, zoom = 1) {
+  const z = Math.max(1, zoom);
+  look.yaw += (dx / z) * TURN_PX;
+  look.pitch = tilted(look.pitch + (dy / z) * TILT_PX);
 }
 export function letGo(look, vy, vp) {
   look.vy = Math.max(-FLING, Math.min(FLING, vy));
@@ -168,7 +176,7 @@ export function boardFrame(look, dt, st, playing, phase, tickSeconds) {
   look.fromY = look.yaw; look.fromP = look.pitch;
 }
 function screenFrame(look, dt, st, playing, phase, tickSeconds) {
-  if (look.hand === 'drag' || look.hand === 'fling' || look.hand === 'rest') return;
+  if (look.hand === 'drag' || look.hand === 'hold' || look.hand === 'fling' || look.hand === 'rest') return;
   if (playing && st && look.to) {
     const g = look.to;
     g.t += dt;
@@ -216,4 +224,52 @@ export function keepView(look, att, home) {
   const st = att.board;
   look.gy = wrapPi(look.yaw - R.yawRad(st.yaw)); look.gp = look.pitch - R.pitchRad(st.pitch); look.to = null;
   look.aheadKey = look.rampAt = look.fromY = look.fromP = undefined;
+}
+
+// ---- The lens: the pinch's zoom on the screen (19dec) ----
+// Two fingers zoom the picture in and out about the point between them and pan it; the rules and the
+// crew still see the whole sculpture (the zoom is the screen's alone). A lens is { zoom, panX, panY }:
+// `zoom` times, from 1 (the whole sculpture, as drawn without it) to zoomMax(), and the window's
+// centre in parts of the 1-time frame from its middle (panX across, panY down; 0 is the middle). A
+// point on the stage is given as (u, v), its place in parts of the stage's width and height from its
+// top left corner. js/render.js draws the lens (three.js zoom and view offset), and js/main.js moves it.
+export const ZOOM_CUBE = 45;   // px a cube may grow to at the largest zoom (the colouring game's closest, 44.9 pt on its longer edge)
+export const ZOOM_MOST = 6.5;  // the largest zoom on any sculpture (the colouring game reaches 6.25) ...
+export const ZOOM_LEAST = 1.5; // ... and the largest on the biggest-cubed one, so every level can zoom
+export const FIT_SHOWN = 1.05; // the fit button shows above this zoom
+export const FIT_MS = 250;     // the fit button eases back to 1 time in this long (300 ms on a win)
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// One cube's width on the screen in CSS px at the sculpture's middle, at 1 time: a stage `h` px tall
+// and `aspect` wide for each px of height, the camera's lens `fov` degrees, standing as far back as
+// R.camBack says for a sculpture `top` cubes tall reaching `reach` from its axis, `pitch` above level.
+export const cubeAt1 = (fov, aspect, h, top, reach, pitch) =>
+  h / (2 * R.camBack(fov, aspect, top, reach, pitch) * Math.tan((fov * Math.PI) / 360));
+// The largest zoom for cubes `cube1` px across at 1 time: where a cube shows ZOOM_CUBE px. With no
+// size yet (the stand-in before the 3D stage arrives, js/main.js) it is ZOOM_MOST, as for a stage
+// with no height: a missing size made every lens NaN from the first level's start until a fit.
+export const zoomMax = cube1 => clamp(ZOOM_CUBE / Math.max(1e-6, cube1 || 0), ZOOM_LEAST, ZOOM_MOST);
+// The window's centre kept inside the 1-time frame at zoom z (the middle for no number at all).
+export const panIn = (pan, z) => clamp(pan || 0, -(0.5 - 0.5 / z), 0.5 - 0.5 / z) + 0; // + 0: never -0
+// The point of the 1-time frame (from its middle) shown at stage point (u, v) through the lens.
+export const frameAt = (lens, u, v) => [lens.panX + (u - 0.5) / lens.zoom, lens.panY + (v - 0.5) / lens.zoom];
+// The lens at zoom z (clamped to 1 and `max`, with a hard stop) that shows frame point (fx, fy) at
+// stage point (u, v), as far as the window can stay inside the 1-time frame: a finger's point stays
+// under it, and pulled past an edge the picture stops at the edge.
+export function lensAt(z, fx, fy, u, v, max) {
+  const zoom = clamp(z || 1, 1, Math.max(1, max || 1)); // no number at all is 1 time, never NaN
+  return { zoom, panX: panIn(fx - (u - 0.5) / zoom, zoom), panY: panIn(fy - (v - 0.5) / zoom, zoom) };
+}
+// Zoomed by k about stage point (u, v): the frame point under it stays under it.
+export function zoomAbout(lens, k, u, v, max) {
+  const [fx, fy] = frameAt(lens, u, v);
+  return lensAt(lens.zoom * k, fx, fy, u, v, max);
+}
+// The fit button shows while the lens is zoomed in more than FIT_SHOWN and is not already easing back.
+export const fitShown = (zoom, easing = false) => zoom > FIT_SHOWN && !easing;
+// The lens `ms` into an ease of `total` ms from `from` back to 1 time (ease out: quick, then settling).
+export function easeHome(from, ms, total) {
+  const k = clamp(ms / total, 0, 1), q = 1 - (1 - k) ** 3;
+  if (k >= 1) return { zoom: 1, panX: 0, panY: 0 };
+  return { zoom: from.zoom + (1 - from.zoom) * q, panX: from.panX * (1 - q), panY: from.panY * (1 - q) };
 }
