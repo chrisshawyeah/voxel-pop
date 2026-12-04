@@ -1098,7 +1098,8 @@ test('the stand-in stage answers everything the game asks of the stage before it
 test('no lens: a finger on the sculpture turns it and aims nobody, so the crew hit the cube nearest the front (4dec)', async () => {
   const render = readFileSync(new URL('../js/render.js', import.meta.url), 'utf8');
   assert.doesNotMatch(render, /lensAt|drawLens|aimOf|LENS_/, 'the stage draws no lens');
-  assert.doesNotMatch(mainSrc, /lensAt|hideLens|aimOf|setAims|aimFinger|AIM_UNIT/, 'the game keeps no finger to aim with and asks for no lens');
+  // The pinch's zoom lens (js/view.js, V.lensAt, 19dec) frames the view; it aims nobody.
+  assert.doesNotMatch(mainSrc, /(?<!V\.)lensAt|hideLens|aimOf|setAims|aimFinger|AIM_UNIT/, 'the game keeps no finger to aim with and asks for no lens');
   // viewBeforeTick() from js/main.js and V.keepView(), on a board an attempt saved with the lens left
   // aimed low: held, the board takes the view on the screen with no aim, and the crew hit the front
   // cube again.
@@ -1221,7 +1222,7 @@ test('a tile starts its level as the arrows do, the one being played goes on, an
   assert.deepEqual(pick(2, 'won')(2), { starts: [[2]], closed: 1 }, 'a level just won starts again');
   assert.deepEqual(pick(19, 'done')(0), { starts: [[0]], closed: 1 }, 'from the ending, any level');
   assert.match(mainSrc, /^\$\('restart'\)\.addEventListener\('click', \(\) => \{ closeLevels\(\); start\(current, true\); \}\);$/m, 'Restart: the level again from scratch');
-  assert.match(mainSrc, /e\.target\.closest\('\.top, #levels'\)\) return;/, 'out of room or at the ending, a tap on the page is not the tap that undoes or starts level 1');
+  assert.match(mainSrc, /e\.target\.closest\('\.top, #levels(, #[\w-]+)*'\)\) return;/, 'out of room or at the ending, a tap on the page is not the tap that undoes or starts level 1');
   assert.match(mainSrc, /if \(state === 'play' && stageReady && !levelsBox\.open\) tick\(dt\);/, 'the rules wait while the page is open');
   // Every tile and button on the page is at least 44 px each way (the tiles are as wide as a
   // quarter of a phone 390 px wide, less the gaps: 85 px).
@@ -1275,6 +1276,8 @@ test('a win with every level showing: the next level waits for the page to close
       const R = { Attempt: class {} }, buildLevel = () => ({ board: { columns: [] } }), savedAttempt = () => null, saveAttempt = noop, syncAddress = noop;
       const lessonBreak = noop, showBoard = noop, lookAtBoard = noop, say = noop, showPower = noop;
       const tries = { begin: noop, restart: noop, won: noop, jam: noop }, printOf = n => 'print ' + n; // the tries kept (js/tries.js)
+      const lens = { zoom: 1, panX: 0, panY: 0 }, fitLens = noop, setLens = noop; // the pinch's lens (19dec)
+      const bursts = new Set(); // the cubes that burst into chips (19dec), cleared as a level starts
       let armed = null; // the power-up's button (win() puts an armed one away)
       const reloadAt = n => { state = 'gone'; env.starts.push([n, 'reload']); return true; };
       // start() from js/main.js; a level it really starts (gen moves on) is noted.
@@ -1322,6 +1325,7 @@ test('a lesson covered by every level does not count as seen: it stops counting 
       const learn = what => { taught |= what; env.learned |= what; };
       const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
       const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, loadNewBuildWhenFree = () => {}, sound = { unlock() {} }, look = {};
+      const placeFit = () => {}; // the fit button kept clear of the hint (19dec)
       ${mainPart('countHint')}
       ${mainPart('teach')}
       ${mainPart('openLevels')}
@@ -1362,6 +1366,7 @@ test('the parking lesson counts no sleep from the page: not while it shows, nor 
       const learn = what => { taught |= what; };
       const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
       const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, loadNewBuildWhenFree = () => {}, sound = { unlock() {} }, look = {};
+      const placeFit = () => {}; // the fit button kept clear of the hint (19dec)
       ${mainPart('countHint')}
       ${mainPart('teach')}
       ${mainPart('openLevels')}
@@ -1396,6 +1401,10 @@ test('a finger on the sculpture as every level opens over it turns nothing behin
     let dragged = 0, state = 'play', holdTimer = 0, levelsAt = 0;
     const levelsBox = { open: false, showModal() { this.open = true; }, querySelector: () => null };
     const closePreview = () => {}, inspect = () => {}, renderLevels = () => {}, teach = () => {};
+    // The pinch's lens (19dec): two fingers zoom it; one finger, as here, only turns the sculpture.
+    const window = { addEventListener() {} }, document = { addEventListener() {}, visibilityState: 'visible' }, lens = { zoom: 1, panX: 0, panY: 0 }, stageAt = (x, y) => [x / 390, y / 844];
+    const zoomMost = () => 6.5, putLens = l => Object.assign(lens, l), showFit = () => {}, fitLens = () => {};
+    let lensEase = null;
     ${mainPart('openLevels')}
     ${mainSrc.slice(at, mainSrc.indexOf('\n}\n', at))}
     return { look, openLevels };
@@ -1471,6 +1480,7 @@ test('under every level nothing moves or is drawn, and no confetti piles up behi
   const frame = new Function('env', `
     let last = 0, prevFrame = 0, lastWall = Date.now(), state = 'play';
     const document = { visibilityState: 'visible' }, tries = { tick: ms => env.played.push(ms) }; // play time (js/tries.js)
+    const lensFrame = () => {}; // the pinch's lens eases back to the whole sculpture (19dec)
     const AWAY_MS = 1e9, stageReady = true, reopened = () => {}, requestAnimationFrame = () => {};
     const levelsBox = { get open() { return env.open; } };
     const tick = () => env.done.push('tick'), showView = () => env.done.push('view');

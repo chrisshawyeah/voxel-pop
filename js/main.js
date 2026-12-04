@@ -80,6 +80,7 @@ let stage = {
   kick() {}, effects: {}, // the cartoon moments' calls (a shove, the effects alive)
   shown: 0, load(...a) { this.loaded = a; }, setView(...v) { this.view = v; },
   update() {}, resize() {}, measure() {}, screen: () => null, flash() {}, hit() {}, cleared() {}, finale() {}, renderer: null,
+  cube1: 8, cubePx: 8, zoom: 1, panX: 0, panY: 0, // the pinch's lens and one cube's size, as js/render.js starts them (19dec)
 };
 let stageReady = false;
 const NO_3D = 'This browser cannot draw 3D. Turn on graphics acceleration in its settings, or try another browser, then reload.';
